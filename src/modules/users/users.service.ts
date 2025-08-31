@@ -1,0 +1,103 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { AuthMethod, UserStatus } from '@shared/enums/user-enums';
+import { Repository } from 'typeorm';
+import { User } from './entities/user.entity';
+
+@Injectable()
+export class UsersService {
+  constructor(
+    @InjectRepository(User)
+    private usersRepository: Repository<User>,
+  ) {}
+
+  async createWithPhone(phone: string): Promise<User> {
+    const user = this.usersRepository.create({
+      phone,
+      authMethod: AuthMethod.MOBILE,
+      status: UserStatus.PENDING_VERIFICATION,
+    });
+
+    const savedUser = await this.usersRepository.save(user);
+
+    // TODO: Create wallet for the user
+    // await this.walletService.createWallet(savedUser.id);
+
+    return savedUser;
+  }
+
+  async findByPhone(phone: string): Promise<User | null> {
+    return this.usersRepository.findOne({ where: { phone } });
+  }
+
+  async findById(id: string): Promise<User | null> {
+    return this.usersRepository.findOne({ where: { id } });
+  }
+
+  async updateLastActivity(userId: string): Promise<void> {
+    await this.usersRepository.update(userId, {
+      lastLogin: new Date(),
+    });
+  }
+
+  async updatePhoneVerification(userId: string, verified: boolean): Promise<void> {
+    await this.usersRepository.update(userId, {
+      phoneVerified: verified,
+    });
+  }
+
+  async updateStatus(userId: string, status: UserStatus): Promise<User> {
+    const user = await this.findById(userId);
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    user.status = status;
+    return this.usersRepository.save(user);
+  }
+
+  // async findByEmail(email: string): Promise<User | null> {
+  //   return this.usersRepository.findOne({ where: { email } });
+  // }
+
+  // async validatePassword(userId: string, password: string): Promise<boolean> {
+  //   const user = await this.findById(userId);
+
+  //   if (!user || !user.password) {
+  //     return false;
+  //   }
+
+  //   return bcrypt.compare(password, user.password);
+  // }
+
+  // async updateEmailVerification(userId: string, verified: boolean): Promise<void> {
+  //   await this.usersRepository.update(userId, {
+  //     emailVerified: verified,
+  //   });
+  // }
+
+  // async changeAuthMethod(userId: string, authMethod: AuthMethod): Promise<User> {
+  //   const user = await this.findById(userId);
+
+  //   if (!user) {
+  //     throw new NotFoundException('User not found');
+  //   }
+
+  //   // Validate the change
+  //   if (authMethod === AuthMethod.EMAIL && !user.email) {
+  //     throw new BadRequestException('Email is required for email authentication');
+  //   }
+
+  //   if (authMethod === AuthMethod.MOBILE && !user.phone) {
+  //     throw new BadRequestException('Phone is required for mobile authentication');
+  //   }
+
+  //   if (authMethod === AuthMethod.BOTH && (!user.email || !user.phone)) {
+  //     throw new BadRequestException('Both email and phone are required for dual authentication');
+  //   }
+
+  //   user.authMethod = authMethod;
+  //   return this.usersRepository.save(user);
+  // }
+}

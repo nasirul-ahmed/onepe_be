@@ -1,0 +1,123 @@
+{
+  "name": "onepe_be",
+  "version": "0.0.1",
+  "description": "Onepe backend",
+  "author": "Nasir <nasirul369@gmail.com>",
+  "private": true,
+  "license": "ISC",
+  "scripts": {
+    "build": "nest build",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "start": "nest start",
+    "start:dev": "nest start --watch",
+    "start:debug": "nest start --debug --watch",
+    "start:prod": "node dist/main",
+    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:cov": "jest --coverage",
+    "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
+    "test:e2e": "jest --config ./test/jest-e2e.json"
+  },
+  "dependencies": {
+    "@nestjs/axios": "^3.0.3",
+    "@nestjs/cache-manager": "^2.2.2",
+    "@nestjs/common": "^10.4.1",
+    "@nestjs/config": "^3.2.3",
+    "@nestjs/core": "^10.4.1",
+    "@nestjs/jwt": "11.0.0",
+    "@nestjs/mapped-types": "^2.1.0",
+    "@nestjs/microservices": "^10.4.1",
+    "@nestjs/mongoose": "^10.0.10",
+    "@nestjs/passport": "11.0.5",
+    "@nestjs/platform-express": "^10.0.0",
+    "@nestjs/schedule": "^4.1.0",
+    "@nestjs/terminus": "11.0.0",
+    "@nestjs/typeorm": "11.0.0",
+    "@socket.io/redis-emitter": "^5.1.0",
+    "axios": "^1.7.5",
+    "bcrypt": "6.0.0",
+    "bignumber.js": "^9.3.0",
+    "cache-manager": "^5.7.6",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "decimal.js": "^10.4.3",
+    "ioredis": "^5.4.1",
+    "moment": "^2.30.1",
+    "mongoose": "^8.15.2",
+    "mongoose-lean-getters": "^2.2.2",
+    "nanoid": "3.3.7",
+    "passport": "^0.7.0",
+    "passport-jwt": "4.0.1",
+    "pg": "^8.16.3",
+    "pino": "^9.4.0",
+    "pino-pretty": "^11.2.2",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "socket.io": "^4.7.5",
+    "typeorm": "0.3.26",
+    "ua-parser-js": "^1.0.35"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^10.0.0",
+    "@nestjs/schematics": "^10.0.0",
+    "@nestjs/testing": "^10.0.0",
+    "@types/bcrypt": "6.0.0",
+    "@types/bignumber.js": "^5.0.4",
+    "@types/express": "^4.17.17",
+    "@types/jest": "^29.5.2",
+    "@types/node": "^20.3.1",
+    "@types/passport": "^0",
+    "@types/pg": "^8",
+    "@types/supertest": "^6.0.0",
+    "@typescript-eslint/eslint-plugin": "^8.0.0",
+    "@typescript-eslint/parser": "^8.0.0",
+    "env-var": "^7.5.0",
+    "eslint": "^8.42.0",
+    "eslint-config-prettier": "^9.0.0",
+    "eslint-plugin-prettier": "^5.0.0",
+    "eslint-plugin-simple-import-sort": "^12.1.1",
+    "husky": "^9.1.3",
+    "jest": "^29.5.0",
+    "lint-staged": "^15.2.7",
+    "prettier": "^3.0.0",
+    "prettier-plugin-organize-imports": "^4.0.0",
+    "source-map-support": "^0.5.21",
+    "supertest": "^7.0.0",
+    "ts-jest": "^29.1.0",
+    "ts-loader": "^9.4.3",
+    "ts-node": "^10.9.1",
+    "tsconfig-paths": "^4.2.0",
+    "typescript": "^5.1.3"
+  },
+  "jest": {
+    "moduleFileExtensions": [
+      "js",
+      "json",
+      "ts"
+    ],
+    "rootDir": "src",
+    "testRegex": ".*\\.spec\\.ts$",
+    "transform": {
+      "^.+\\.(t|j)s$": "ts-jest"
+    },
+    "collectCoverageFrom": [
+      "**/*.(t|j)s"
+    ],
+    "coverageDirectory": "../coverage",
+    "testEnvironment": "node"
+  },
+  "husky": {
+    "hooks": {
+      "pre-commit": "lint-staged",
+      "commit-msg": "node ./commit-msg.js"
+    }
+  },
+  "lint-staged": {
+    "apps/**/src/**/*{.ts,.json}": [
+      "prettier --write",
+      "node --max_old_space_size=6096 ./node_modules/eslint/bin/eslint.js --fix"
+    ]
+  },
+  "packageManager": "yarn@4.3.1"
+}

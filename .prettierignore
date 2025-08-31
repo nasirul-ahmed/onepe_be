@@ -1,0 +1,7 @@
+packages/**/package.json
+packages/**/package-lock.json
+yarn.lock
+packages/**/dist
+packages/**/logs
+.env*
+node_modules
