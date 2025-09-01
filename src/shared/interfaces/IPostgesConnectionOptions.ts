@@ -5,4 +5,5 @@ export interface IPostgresConnectionOptions {
   password: string;
   database: string;
   ssl: boolean;
+  synchronize?: boolean;
 }

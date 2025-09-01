@@ -1,5 +1,8 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { ErrorCodes } from '@shared/constants/error-codes';
 import { AuthMethod, UserStatus } from '@shared/enums/user-enums';
+import { NotFoundClientError } from '@shared/errors/client/not-found.error';
+import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { JWTService } from '../jwt/jwt.service';
 import { UsersService } from '../users/users.service';
 import { RequestOtpDto, VerifyOtpDto } from './dtos/login.dto';
@@ -34,13 +37,21 @@ export class AuthService {
     const isValid = await this.otpService.verifyOTP(phone, otp, 'login');
 
     if (!isValid) {
-      throw new UnauthorizedException('Invalid OTP');
+      throw new NotValidClientError({
+        message: 'Invalid OTP',
+        code: ErrorCodes.INVALID_CREDENTIALS,
+        context: {},
+      });
     }
 
     const user = await this.usersService.findByPhone(phone);
 
     if (!user) {
-      throw new BadRequestException('User not found');
+      throw new NotFoundClientError({
+        message: 'User not found',
+        code: ErrorCodes.UNAUTHORIZED,
+        context: {},
+      });
     }
 
     if (!user.phoneVerified) {

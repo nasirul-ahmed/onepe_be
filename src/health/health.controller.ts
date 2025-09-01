@@ -14,7 +14,7 @@ export class HealthController {
   check() {
     return this.health.check([
       async () => this.http.pingCheck('google', 'https://google.com'),
-      async () => this.db.pingCheck('database', ),
+      async () => this.db.pingCheck('database'),
     ]);
   }
 }

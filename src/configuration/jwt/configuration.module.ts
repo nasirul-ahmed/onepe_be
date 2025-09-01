@@ -5,14 +5,14 @@ import { JWTConfigService } from './configuration.service';
 
 /**
  * Import and provide JWT configuration related classes.
- * 
+ *
  * @module
  */
 @Module({
   imports: [
     ConfigModule.forRoot({
       load: [configuration],
-      envFilePath: ['.env']
+      envFilePath: ['.env'],
     }),
   ],
   providers: [ConfigService, JWTConfigService],

@@ -1,3 +1,11 @@
+import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
+import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
+import * as bcrypt from 'bcrypt';
+import { Exclude } from 'class-transformer';
+import { NotificationPreference } from 'src/modules/notifications/entities/notification-preference.entity';
+import { Notification } from 'src/modules/notifications/entities/notification.entity';
+import { Transaction } from 'src/modules/transactions/entities/transaction.entity';
+import { Wallet } from 'src/modules/wallet/entities/wallet.entity';
 import {
   BeforeInsert,
   BeforeUpdate,
@@ -5,13 +13,11 @@ import {
   CreateDateColumn,
   Entity,
   Index,
+  OneToMany,
+  OneToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-// import { Wallet } from '../../../wallet/entities/wallet.entity';
-import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
-import * as bcrypt from 'bcrypt';
-import { Exclude } from 'class-transformer';
 
 @Entity('users')
 export class User {
@@ -87,9 +93,16 @@ export class User {
   @UpdateDateColumn()
   updatedAt: Date;
 
-  // @OneToOne(() => Wallet, (wallet) => wallet.user)
-  @Column({ default: 0 })
-  wallet: number // Wallet;
+  @OneToOne(() => Wallet, (wallet) => wallet.user)
+  wallet: Wallet;
+
+  @OneToMany(() => Transaction, (txn) => txn.wallet)
+  transactions: Transaction[];
+
+  // Virtual property for full name
+  get fullName(): string {
+    return `${this.firstName} ${this.lastName}`;
+  }
 
   @BeforeInsert()
   @BeforeUpdate()
@@ -99,8 +112,64 @@ export class User {
     }
   }
 
-  // Virtual property for full name
-  get fullName(): string {
-    return `${this.firstName} ${this.lastName}`;
+  @OneToMany(() => Notification, (notification) => notification.user)
+  notifications: Notification[];
+
+  @OneToMany(() => NotificationPreference, (preference) => preference.user)
+  notificationPreferences: NotificationPreference[];
+
+  // Push notification token for mobile devices
+  @Column({ nullable: true })
+  pushToken: string;
+
+  @Column({ type: 'json', nullable: true })
+  deviceInfo: {
+    os: string;
+    browser: string;
+    deviceType: string;
+  };
+
+  // Notification preferences
+  @Column({ type: 'json', nullable: true })
+  notificationSettings: {
+    emailNotifications: boolean;
+    pushNotifications: boolean; // for now we will use push for mobile
+    smsNotifications: boolean;
+    inAppNotifications: boolean;
+    transactionAlerts: boolean;
+    securityAlerts: boolean;
+    promotionalAlerts: boolean;
+  };
+
+  // Method to check if user can receive notifications
+  canReceiveNotification(channel: NotificationChannel, category: NotificationCategory): boolean {
+    if (!this.notificationSettings) return true;
+
+    const channelEnabled = this.notificationSettings[`${channel.toString()}Notifications`];
+    const categoryEnabled = this.notificationSettings[`${category.toString()}Alerts`];
+
+    return channelEnabled !== false && categoryEnabled !== false;
+  }
+
+  // Method to update device information
+  updateDeviceInfo(os: string, browser: string, deviceType: string) {
+    this.deviceInfo = {
+      os,
+      browser,
+      deviceType,
+    };
+  }
+
+  // Method to update push token
+  updatePushToken(token: string) {
+    this.pushToken = token;
+  }
+
+  // Method to update notification settings
+  updateNotificationSettings(settings: Partial<typeof this.notificationSettings>) {
+    this.notificationSettings = {
+      ...this.notificationSettings,
+      ...settings,
+    };
   }
 }

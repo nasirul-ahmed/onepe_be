@@ -1,6 +1,6 @@
 import { Global, Module } from '@nestjs/common';
-import { MonitoringService } from './monitoring.service';
 import { AppLoggerModule } from '../app-logger';
+import { MonitoringService } from './monitoring.service';
 
 @Global()
 @Module({

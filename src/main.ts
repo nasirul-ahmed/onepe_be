@@ -2,11 +2,11 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
+import { AsyncSessionInterceptor } from '@shared/interceptors/async-session.interceptors';
 import { AppModule } from './app.module';
 import { AppConfigService } from './configuration/app';
 import { AppLogger, buildStartupLogger } from './modules/app-logger';
 import { MonitoringService } from './modules/monitoring';
-import { AsyncSessionInterceptor } from '@shared/interceptors/async-session.interceptors';
 
 async function bootstrap() {
   const logger: AppLogger = buildStartupLogger();
@@ -22,6 +22,7 @@ async function bootstrap() {
   const appConfig: AppConfigService = app.get(AppConfigService);
   const monitor: MonitoringService = app.get(MonitoringService);
 
+  // Simple interceptor setup - just the essential session interceptor
   app.useGlobalInterceptors(new AsyncSessionInterceptor(monitor));
   app.useGlobalPipes(
     new ValidationPipe({

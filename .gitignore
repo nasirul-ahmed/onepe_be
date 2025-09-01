@@ -2,7 +2,9 @@
 /dist
 /node_modules
 /build
-
+.github/prompts
+docker-compose.scale.yml.example
+nginx.conf.example
 # Logs
 logs
 *.log

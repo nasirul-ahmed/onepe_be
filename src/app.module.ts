@@ -1,12 +1,19 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { RateLimitGuard } from '@shared/guards/rate-limit.guard';
 import { JwtMiddleware } from '@shared/middlewares/jwt.middleware';
 import { AppConfigModule, AppConfigService } from './configuration/app';
 import { DatabaseConfigModule } from './configuration/database';
+import { SecurityConfigModule } from './configuration/security';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { CacheModule } from './modules/cache/cache.module';
 import { MonitoringModule } from './modules/monitoring';
+import { NotificationModule } from './modules/notifications/notification.module';
+import { TransactionsModule } from './modules/transactions/transactions.module';
 import { UsersModule } from './modules/users/users.module';
+import { WalletModule } from './modules/wallet/wallet.module';
 
 @Module({
   imports: [
@@ -15,15 +22,27 @@ import { UsersModule } from './modules/users/users.module';
     MonitoringModule,
     AppConfigModule,
     DatabaseConfigModule,
+    SecurityConfigModule,
+    CacheModule,
     AuthModule,
     UsersModule,
+    NotificationModule,
+    TransactionsModule,
+    WalletModule,
   ],
-  providers: [AppConfigService],
+  providers: [
+    AppConfigService,
+    {
+      provide: APP_GUARD,
+      useClass: RateLimitGuard,
+    },
+  ],
 })
 export class AppModule implements NestModule {
   constructor() {}
 
   configure(consumer: MiddlewareConsumer) {
+    // Simple middleware setup - just JWT
     consumer.apply(JwtMiddleware).forRoutes('*');
   }
 }

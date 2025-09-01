@@ -1,19 +1,29 @@
-import { Controller, Get, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Request, UseGuards } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { RolesGuard } from '@shared/guards/roles.guard';
+import { sanitizeUser } from '@shared/helpers/sanitise-user';
+import { UpdateProfileDto } from './dtos/update-profile.dto';
+import { UserProfileResponseDto } from './dtos/user-profile-response.dto';
 import { UsersService } from './users.service';
 
+@ApiTags('Users')
 @Controller('users')
 @UseGuards(AuthGuard, RolesGuard)
 export class UsersController {
   constructor(private usersService: UsersService) {}
 
   @Get('profile')
-  async getProfile(@Request() req: any) {
+  @ApiOperation({ summary: 'Get user profile' })
+  async getProfile(@Request() req: any): Promise<UserProfileResponseDto> {
     const user = await this.usersService.findById(req.authUser.id);
+    return sanitizeUser(user);
+  }
 
-    //TODO: Remove sensitive information
-    const { password, ...result } = user;
-    return result;
+  @Post('update-profile')
+  @ApiOperation({ summary: 'Update user profile' })
+  async updateProfile(@Request() req: any, @Body() updateData: UpdateProfileDto): Promise<UserProfileResponseDto> {
+    const user = await this.usersService.updateProfile(req.authUser.id, updateData);
+    return sanitizeUser(user);
   }
 }

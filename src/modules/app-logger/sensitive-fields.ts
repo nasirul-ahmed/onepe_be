@@ -17,4 +17,6 @@ export const sensitiveKeys = [
   'apiKey',
   'api_key',
   'API-KEY',
+  'otp',
+  'OTP',
 ];

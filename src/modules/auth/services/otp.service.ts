@@ -1,9 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { MonitoringService } from 'src/modules/monitoring';
 import { MoreThan } from 'typeorm';
 import { OTP } from '../entities/otp.entity';
-import { OTP_REPOSITORY_PROVIDER, OTPRepository, OTPRepositoryType } from '../repositories/otp.repository';
-import { MonitoringService } from 'src/modules/monitoring';
+import { OTP_REPOSITORY_PROVIDER, OTPRepositoryType } from '../repositories/otp.repository';
 
 @Injectable()
 export class OTPService {
@@ -37,7 +36,7 @@ export class OTPService {
       purpose,
     });
 
-    this.monitor.info('OTP created', { data: otp})
+    this.monitor.info('OTP created', { data: otp });
 
     await this.otpRepository.save(otp);
 
@@ -49,7 +48,7 @@ export class OTPService {
 
   async verifyOTP(identifier: string, code: string, purpose: string): Promise<boolean> {
     const otp = await this.otpRepository.findValidOTP(identifier, code, purpose);
-    
+
     if (!otp) {
       return false;
     }
