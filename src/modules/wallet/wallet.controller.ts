@@ -10,13 +10,14 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { RateLimit, RateLimitGuard } from '@shared/guards/rate-limit.guard';
 import { RolesGuard } from '@shared/guards/roles.guard';
 import { SecurityGuard } from '@shared/guards/security.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
-import { Transaction } from '../transactions/entities/transaction.entity';
+import { TransactionPaginatedResponseDto } from '../transactions/dtos/transaction-response.dto';
+import { GetWalletTransactionsQueryDto } from './dtos/query-wallet-transactions.dto';
 import { SetPinDto, TransferDto } from './dtos/wallet.dto';
 import { Wallet } from './entities/wallet.entity';
 import { WalletService } from './wallet.service';
@@ -52,14 +53,12 @@ export class WalletController {
 
   @Get('transactions')
   @ApiOperation({ summary: 'Get wallet transactions' })
-  @ApiQuery({ name: 'page', required: false, type: Number })
-  @ApiQuery({ name: 'limit', required: false, type: Number })
-  @ApiResponse({ status: 200, description: 'Transactions found', type: [Transaction] })
-  async getTransactions(@Request() req: AuthenticatedRequest, @Query('page') page = 1, @Query('limit') limit = 10) {
+  @ApiResponse({ status: 200, description: 'Transactions found', type: TransactionPaginatedResponseDto })
+  async getTransactions(@Request() req: AuthenticatedRequest, @Query() query: GetWalletTransactionsQueryDto) {
     if (!req.authUser) {
       throw new UnauthorizedException('Authentication required');
     }
-    return this.walletService.getTransactions(req.authUser.id, page, limit);
+    return this.walletService.getTransactions(req.authUser.id, query.page, query.limit);
   }
 
   @Post('transfer')

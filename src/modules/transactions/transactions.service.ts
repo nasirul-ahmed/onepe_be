@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ErrorCodes } from '@shared/constants/error-codes';
+import { PaginatedResponseDto } from '@shared/dtos/pagination.dto';
 import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { Between, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
@@ -79,7 +80,7 @@ export class TransactionsService {
     status?: TransactionStatus,
     startDate?: Date,
     endDate?: Date,
-  ) {
+  ): Promise<PaginatedResponseDto<Transaction>> {
     const skip = (page - 1) * limit;
 
     const where: any = { userId };
@@ -108,12 +109,14 @@ export class TransactionsService {
     });
 
     return {
-      transactions,
-      pagination: {
+      data: transactions,
+      meta: {
         page,
         limit,
         total,
         pages: Math.ceil(total / limit),
+        hasPrevious: page > 1,
+        hasNext: page < Math.ceil(total / limit),
       },
     };
   }
@@ -152,7 +155,11 @@ export class TransactionsService {
     return transaction;
   }
 
-  async getWalletTransactions(walletId: string, page: number = 1, limit: number = 10) {
+  async getWalletTransactions(
+    walletId: string,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<PaginatedResponseDto<Transaction>> {
     const skip = (page - 1) * limit;
 
     const [transactions, total] = await this.transactionRepository.findAndCount({
@@ -163,12 +170,14 @@ export class TransactionsService {
     });
 
     return {
-      transactions,
-      pagination: {
+      data: transactions,
+      meta: {
         page,
         limit,
         total,
         pages: Math.ceil(total / limit),
+        hasPrevious: page > 1,
+        hasNext: page < Math.ceil(total / limit),
       },
     };
   }

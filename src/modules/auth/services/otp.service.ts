@@ -41,7 +41,9 @@ export class OTPService {
     await this.otpRepository.save(otp);
 
     // TODO: In a real application, you would send this via SMS or email
-    console.log(`OTP for ${identifier}: ${code}`);
+    this.monitor.info('OTP generated for delivery', {
+      data: { identifier, purpose, expiresAt: expiresAt.toISOString() },
+    });
 
     return code;
   }

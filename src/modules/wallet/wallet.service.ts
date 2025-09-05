@@ -1,6 +1,7 @@
 import { Inject, Injectable, forwardRef } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ErrorCodes } from '@shared/constants/error-codes';
+import { PaginatedResponseDto } from '@shared/dtos/pagination.dto';
 import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
 import { Currency, WalletStatus } from '@shared/enums/wallet.enum';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
@@ -160,7 +161,7 @@ export class WalletService {
     }
   }
 
-  async getTransactions(userId: string, page = 1, limit = 10) {
+  async getTransactions(userId: string, page = 1, limit = 10): Promise<PaginatedResponseDto<Transaction>> {
     const [transactions, total] = await this.transactionRepository.findAndCount({
       where: { user: { id: userId } },
       order: { createdAt: 'DESC' },
@@ -169,12 +170,14 @@ export class WalletService {
     });
 
     return {
-      transactions,
-      pagination: {
+      data: transactions,
+      meta: {
         page,
         limit,
         total,
         pages: Math.ceil(total / limit),
+        hasPrevious: page > 1,
+        hasNext: page < Math.ceil(total / limit),
       },
     };
   }

@@ -1,7 +1,9 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ErrorCodes } from '@shared/constants/error-codes';
 import { NOTIFICATION_QUEUE } from '@shared/constants/queue';
 import { UserStatus } from '@shared/enums/user-enums';
+import { ClientError } from '@shared/errors/client/client.error';
 import { timer } from '@shared/helpers/utils';
 import { Job } from 'bullmq';
 import { Repository } from 'typeorm';
@@ -32,7 +34,11 @@ export class NotificationQueueProcessor extends WorkerHost {
         case 'broadcast':
           return await this.processBroadcast(job);
         default:
-          throw new Error(`Unknown job type: ${job.data.type}`);
+          throw new ClientError({
+            context: 'NotificationQueueProcessor',
+            code: ErrorCodes.NOTIFICATION_JOB_INVALID,
+            public: { jobType: job.data.type },
+          });
       }
     } catch (error) {
       this.monitor.error(`Failed to process job ${job.id}: ${error.message}`, { error: error.stack });
@@ -42,7 +48,12 @@ export class NotificationQueueProcessor extends WorkerHost {
 
   private async processSingle(job: Job<NotificationJob>) {
     const { payload } = job.data;
-    if (!payload) throw new Error('Payload is required for single notification');
+    if (!payload) {
+      throw new ClientError({
+        context: 'NotificationQueueProcessor',
+        code: ErrorCodes.NOTIFICATION_PAYLOAD_INVALID,
+      });
+    }
 
     await this.notificationService.sendNotificationDirect(payload);
     this.monitor.info(`Successfully processed single notification for user ${payload.userId}`);
@@ -50,7 +61,12 @@ export class NotificationQueueProcessor extends WorkerHost {
 
   private async processBulk(job: Job<NotificationJob>) {
     const { userIds, basePayload, batchSize = 100 } = job.data;
-    if (!userIds || !basePayload) throw new Error('UserIds and basePayload are required for bulk notification');
+    if (!userIds || !basePayload) {
+      throw new ClientError({
+        context: 'NotificationQueueProcessor',
+        code: ErrorCodes.NOTIFICATION_PAYLOAD_INVALID,
+      });
+    }
 
     let processed = 0;
     let failed = 0;
@@ -89,7 +105,12 @@ export class NotificationQueueProcessor extends WorkerHost {
 
   private async processBroadcast(job: Job<NotificationJob>) {
     const { basePayload } = job.data;
-    if (!basePayload) throw new Error('BasePayload is required for broadcast notification');
+    if (!basePayload) {
+      throw new ClientError({
+        context: 'NotificationQueueProcessor',
+        code: ErrorCodes.NOTIFICATION_PAYLOAD_INVALID,
+      });
+    }
 
     // Simple pagination approach - fetch users in chunks directly from DB
     const batchSize = 1000;

@@ -3,6 +3,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { NOTIFICATION_QUEUE_CONFIG } from '@shared/constants/queue';
+import { FirebaseConfigModule } from '../../configuration/firebase/configuration.module';
 import { SecurityConfigModule } from '../../configuration/security/configuration.module';
 import { MonitoringModule } from '../monitoring';
 import { User } from '../users/entities/user.entity';
@@ -22,6 +23,7 @@ import { NotificationQueueProcessor } from './queues/notification.queue';
     BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG),
     EventEmitterModule.forRoot(),
     SecurityConfigModule,
+    FirebaseConfigModule,
     MonitoringModule,
     forwardRef(() => UsersModule),
   ],

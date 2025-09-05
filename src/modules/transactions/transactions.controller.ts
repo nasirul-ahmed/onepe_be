@@ -1,10 +1,10 @@
 import { Controller, Get, Param, Query, Request, UnauthorizedException, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { RolesGuard } from '@shared/guards/roles.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
-import { Transaction } from './entities/transaction.entity';
+import { GetTransactionsQueryDto, GetWalletTransactionsQueryDto } from './dtos/query-transactions.dto';
+import { TransactionPaginatedResponseDto } from './dtos/transaction-response.dto';
 import { TransactionsService } from './transactions.service';
 
 @ApiTags('Transactions')
@@ -16,42 +16,37 @@ export class TransactionsController {
 
   @Get()
   @ApiOperation({ summary: 'Get user transactions' })
-  @ApiQuery({ name: 'page', required: false, type: Number })
-  @ApiQuery({ name: 'limit', required: false, type: Number })
-  @ApiQuery({ name: 'type', required: false, enum: TransactionType })
-  @ApiQuery({ name: 'status', required: false, enum: TransactionStatus })
-  @ApiQuery({ name: 'startDate', required: false, type: Date })
-  @ApiQuery({ name: 'endDate', required: false, type: Date })
-  @ApiResponse({ status: 200, description: 'Transactions found', type: [Transaction] })
-  async getUserTransactions(
-    @Request() req: AuthenticatedRequest,
-    @Query('page') page = 1,
-    @Query('limit') limit = 10,
-    @Query('type') type?: TransactionType,
-    @Query('status') status?: TransactionStatus,
-    @Query('startDate') startDate?: Date,
-    @Query('endDate') endDate?: Date,
-  ) {
+  @ApiResponse({ status: 200, description: 'Transactions found', type: TransactionPaginatedResponseDto })
+  async getUserTransactions(@Request() req: AuthenticatedRequest, @Query() query: GetTransactionsQueryDto) {
     if (!req.authUser) {
       throw new UnauthorizedException('Authentication required');
     }
-    return this.transactionsService.getUserTransactions(req.authUser.id, page, limit, type, status, startDate, endDate);
+
+    const startDate = query.startDate ? new Date(query.startDate) : undefined;
+    const endDate = query.endDate ? new Date(query.endDate) : undefined;
+
+    return this.transactionsService.getUserTransactions(
+      req.authUser.id,
+      query.page,
+      query.limit,
+      query.type,
+      query.status,
+      startDate,
+      endDate,
+    );
   }
 
   @Get('wallet/:walletId')
   @ApiOperation({ summary: 'Get wallet transactions' })
-  @ApiQuery({ name: 'page', required: false, type: Number })
-  @ApiQuery({ name: 'limit', required: false, type: Number })
-  @ApiResponse({ status: 200, description: 'Wallet transactions found', type: [Transaction] })
+  @ApiResponse({ status: 200, description: 'Wallet transactions found', type: TransactionPaginatedResponseDto })
   async getWalletTransactions(
     @Request() req: AuthenticatedRequest,
     @Param('walletId') walletId: string,
-    @Query('page') page = 1,
-    @Query('limit') limit = 10,
+    @Query() query: GetWalletTransactionsQueryDto,
   ) {
     if (!req.authUser) {
       throw new UnauthorizedException('Authentication required');
     }
-    return this.transactionsService.getWalletTransactions(walletId, page, limit);
+    return this.transactionsService.getWalletTransactions(walletId, query.page, query.limit);
   }
 }

@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, forwardRef } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
+import { PaginatedResponseDto } from '@shared/dtos/pagination.dto';
 import { NotificationCategory, NotificationChannel, NotificationStatus } from '@shared/enums/notification.enum';
 import { In, Repository } from 'typeorm';
 import { MonitoringService } from '../monitoring';
@@ -252,7 +253,7 @@ export class NotificationService {
     limit: number = 20,
     channel?: NotificationChannel,
     category?: NotificationCategory,
-  ) {
+  ): Promise<PaginatedResponseDto<Notification>> {
     const skip = (page - 1) * limit;
     const where: any = { userId };
 
@@ -272,12 +273,14 @@ export class NotificationService {
     });
 
     return {
-      notifications,
-      pagination: {
+      data: notifications,
+      meta: {
         page,
         limit,
         total,
         pages: Math.ceil(total / limit),
+        hasPrevious: page > 1,
+        hasNext: page < Math.ceil(total / limit),
       },
     };
   }

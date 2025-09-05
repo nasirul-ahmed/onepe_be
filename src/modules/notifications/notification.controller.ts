@@ -1,8 +1,11 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
+import { AuthGuard } from '@shared/guards/auth.guard';
 import { RateLimitGuard } from '@shared/guards/rate-limit.guard';
 import { SecurityGuard } from '@shared/guards/security.guard';
+import { NotificationPaginatedResponseDto } from './dtos/notification-response.dto';
+import { GetUserNotificationsQueryDto } from './dtos/query-notifications.dto';
 import { NotificationPayload } from './interfaces/notification.interface';
 import { NotificationService } from './notification.service';
 import { NotificationQueueService } from './queues/notification-queue.service';
@@ -61,10 +64,22 @@ export class NotificationController {
   }
 
   @Get('user/:userId')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'Get user notifications' })
-  @ApiResponse({ status: 200, description: 'User notifications retrieved successfully' })
-  async getUserNotifications(@Param('userId') userId: string) {
-    return this.notificationService.getUserNotifications(userId);
+  @ApiResponse({
+    status: 200,
+    description: 'User notifications retrieved successfully',
+    type: NotificationPaginatedResponseDto,
+  })
+  async getUserNotifications(@Param('userId') userId: string, @Query() query: GetUserNotificationsQueryDto) {
+    return this.notificationService.getUserNotifications(
+      userId,
+      query.page,
+      query.limit,
+      query.channel,
+      query.category,
+    );
   }
 
   @Post('mark-read/:notificationId')

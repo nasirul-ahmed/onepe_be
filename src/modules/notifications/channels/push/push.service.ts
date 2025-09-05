@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ErrorCodes } from '@shared/constants/error-codes';
 import { NotificationStatus } from '@shared/enums/notification.enum';
+import { ClientError } from '@shared/errors/client/client.error';
 import * as admin from 'firebase-admin';
 import { Message } from 'firebase-admin/lib/messaging/messaging-api';
+import { FirebaseConfigService } from 'src/configuration/firebase';
 import { MonitoringService } from 'src/modules/monitoring';
 import { UsersService } from 'src/modules/users/users.service';
 import { Notification } from '../../entities/notification.entity';
@@ -16,7 +18,7 @@ export class PushService implements NotificationChannelInterface {
 
   constructor(
     private monitor: MonitoringService,
-    private readonly configService: ConfigService,
+    private readonly firebaseConfigService: FirebaseConfigService,
     private readonly usersService: UsersService,
   ) {
     this.initializeFirebase();
@@ -24,20 +26,32 @@ export class PushService implements NotificationChannelInterface {
 
   private initializeFirebase() {
     try {
-      const serviceAccount = JSON.parse(this.configService.get<string>('FIREBASE_SERVICE_ACCOUNT') || '{}');
-
-      if (Object.keys(serviceAccount).length === 0) {
-        this.monitor.warn('FIREBASE_SERVICE_ACCOUNT not configured. Push notifications will be simulated.');
+      // Check if Firebase is enabled
+      if (!this.firebaseConfigService.enabled) {
+        this.monitor.warn('Firebase is disabled. Push notifications will be simulated.');
         return;
       }
 
-      this.firebaseApp = admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
-      });
+      // Validate configuration
+      const validation = this.firebaseConfigService.validateConfiguration();
+      if (!validation.isValid) {
+        this.monitor.warn('Firebase configuration invalid:', { data: { errors: validation.errors } });
+        this.monitor.warn('Push notifications will be simulated.');
+        return;
+      }
 
+      // Get app options
+      const appOptions = this.firebaseConfigService.getAppOptions();
+      if (!appOptions) {
+        this.monitor.warn('Could not get Firebase app options. Push notifications will be simulated.');
+        return;
+      }
+
+      // Initialize Firebase app
+      this.firebaseApp = admin.initializeApp(appOptions);
       this.monitor.debug('Firebase Admin SDK initialized successfully');
     } catch (error) {
-      this.monitor.error('Failed to initialize Firebase Admin SDK', error);
+      this.monitor.error('Failed to initialize Firebase Admin SDK', { error });
     }
   }
 
@@ -109,54 +123,98 @@ export class PushService implements NotificationChannelInterface {
   async sendToMultiple(tokens: string[], payload: any): Promise<admin.messaging.BatchResponse> {
     if (!this.firebaseApp) {
       this.monitor.warn('Firebase not initialized, cannot send to multiple devices');
-      throw new Error('Firebase not initialized');
+      throw new ClientError({
+        context: 'PushService.sendToMultiple',
+        code: ErrorCodes.FIREBASE_NOT_INITIALIZED,
+      });
     }
 
-    const message: admin.messaging.MulticastMessage = {
-      tokens,
-      notification: {
-        title: payload.title,
-        body: payload.content,
-      },
-      data: payload.data || {},
-    };
+    try {
+      const message: admin.messaging.MulticastMessage = {
+        tokens,
+        notification: {
+          title: payload.title,
+          body: payload.content,
+        },
+        data: payload.data || {},
+      };
 
-    return this.firebaseApp.messaging().sendEachForMulticast(message);
+      return await this.firebaseApp.messaging().sendEachForMulticast(message);
+    } catch (error) {
+      this.monitor.error('Failed to send multicast push notification', { error });
+      throw new ClientError({
+        context: 'PushService.sendToMultiple',
+        code: ErrorCodes.FIREBASE_SEND_ERROR,
+      });
+    }
   }
 
   async subscribeToTopic(tokens: string[], topic: string): Promise<TopicMessageResponse> {
     if (!this.firebaseApp) {
       this.monitor.warn('Firebase not initialized, cannot subscribe to topic');
-      throw new Error('Firebase not initialized');
+      throw new ClientError({
+        context: 'PushService.subscribeToTopic',
+        code: ErrorCodes.FIREBASE_NOT_INITIALIZED,
+      });
     }
 
-    return this.firebaseApp.messaging().subscribeToTopic(tokens, topic);
+    try {
+      return await this.firebaseApp.messaging().subscribeToTopic(tokens, topic);
+    } catch (error) {
+      this.monitor.error('Failed to subscribe to topic', { error, data: { topic, tokenCount: tokens.length } });
+      throw new ClientError({
+        context: 'PushService.subscribeToTopic',
+        code: ErrorCodes.FIREBASE_SEND_ERROR,
+      });
+    }
   }
 
   async unsubscribeFromTopic(tokens: string[], topic: string): Promise<TopicMessageResponse> {
     if (!this.firebaseApp) {
       this.monitor.warn('Firebase not initialized, cannot unsubscribe from topic');
-      throw new Error('Firebase not initialized');
+      throw new ClientError({
+        context: 'PushService.unsubscribeFromTopic',
+        code: ErrorCodes.FIREBASE_NOT_INITIALIZED,
+      });
     }
 
-    return this.firebaseApp.messaging().unsubscribeFromTopic(tokens, topic);
+    try {
+      return await this.firebaseApp.messaging().unsubscribeFromTopic(tokens, topic);
+    } catch (error) {
+      this.monitor.error('Failed to unsubscribe from topic', { error, data: { topic, tokenCount: tokens.length } });
+      throw new ClientError({
+        context: 'PushService.unsubscribeFromTopic',
+        code: ErrorCodes.FIREBASE_SEND_ERROR,
+      });
+    }
   }
 
   async sendToTopic(topic: string, payload: any): Promise<string> {
     if (!this.firebaseApp) {
       this.monitor.warn('Firebase not initialized, cannot send to topic');
-      throw new Error('Firebase not initialized');
+      throw new ClientError({
+        context: 'PushService.sendToTopic',
+        code: ErrorCodes.FIREBASE_NOT_INITIALIZED,
+      });
     }
 
-    const message: admin.messaging.Message = {
-      topic,
-      notification: {
-        title: payload.title,
-        body: payload.content,
-      },
-      data: payload.data || {},
-    };
+    try {
+      const message: admin.messaging.Message = {
+        topic,
+        notification: {
+          title: payload.title,
+          body: payload.content,
+        },
+        data: payload.data || {},
+      };
 
-    return this.firebaseApp.messaging().send(message);
+      return await this.firebaseApp.messaging().send(message);
+    } catch (error) {
+      this.monitor.error('Failed to send to topic', { error, data: { topic } });
+      throw new ClientError({
+        context: 'PushService.sendToTopic',
+        code: ErrorCodes.FIREBASE_SEND_ERROR,
+      });
+    }
   }
 }
