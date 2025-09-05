@@ -58,6 +58,36 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
+## Database Migrations
+
+This project uses TypeORM for database management with a dedicated migration system:
+
+```bash
+# Generate a new migration after entity changes
+$ yarn build
+$ yarn migration:generate src/migrations/YourMigrationName
+
+# Run pending migrations
+$ yarn migration:run
+
+# Revert last migration
+$ yarn migration:revert
+
+# Show migration status
+$ yarn migration:show
+```
+
+For detailed information about the database migration system, see [Database Migration Documentation](./docs/database-migrations.md).
+
+## Documentation
+
+- [Database Migrations](./docs/database-migrations.md) - Complete guide to database migration system
+- [Payment Gateway Configuration](./docs/payment-gateway-configuration.md) - Payment providers setup and integration
+- [Notification System](./docs/notifications.md) - Notification queue and delivery system
+- [Firebase Configuration](./docs/firebase-configuration.md) - Firebase setup and configuration
+- [Upload Service](./docs/upload-service.md) - File upload and management
+- [Recharge Plans](./docs/recharge-plans.md) - Recharge plans and operator management
+
 ## Resources
 
 Check out a few resources that may come in handy when working with NestJS:

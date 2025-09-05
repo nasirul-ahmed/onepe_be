@@ -8,16 +8,16 @@ export class PaginationMetaDto {
   limit: number;
 
   @ApiProperty({ description: 'Total number of items' })
-  total: number;
+  total?: number;
 
   @ApiProperty({ description: 'Total number of pages' })
-  pages: number;
+  pages?: number;
 
   @ApiProperty({ description: 'Has previous page', example: false })
-  hasPrevious: boolean;
+  hasPrevious?: boolean;
 
   @ApiProperty({ description: 'Has next page', example: true })
-  hasNext: boolean;
+  hasNext?: boolean;
 }
 
 export class PaginatedResponseDto<T> {
