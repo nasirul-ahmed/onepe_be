@@ -1,12 +1,11 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ErrorCodes } from '@shared/constants/error-codes';
-import { ErrorMessages } from '@shared/constants/error-messages';
 import { PaymentGateway } from '@shared/enums/payment.enum';
+import { NotValidServerError } from '@shared/errors/server/not-valid.error';
 import * as crypto from 'crypto';
+import { PaymentsConfigService } from 'src/configuration/payments';
 import { MonitoringService } from '../../monitoring';
-import { CashfreeProvider } from '../providers/cashfree.provider';
-import { RazorpayProvider } from '../providers/razorpay.provider';
 import { PaymentsService } from './payments.service';
 
 @Injectable()
@@ -14,8 +13,7 @@ export class WebhookService {
   constructor(
     private readonly paymentsService: PaymentsService,
     private readonly monitoringService: MonitoringService,
-    private readonly razorpayProvider: RazorpayProvider,
-    private readonly cashfreeProvider: CashfreeProvider,
+    private readonly configService: PaymentsConfigService,
   ) {}
 
   async processRazorpayWebhook(signature: string, payload: any, rawBody: string): Promise<any> {
@@ -24,7 +22,10 @@ export class WebhookService {
       const isValid = await this.verifyWebhookSignature(PaymentGateway.RAZORPAY, signature, payload, rawBody);
 
       if (!isValid) {
-        throw new UnauthorizedException(ErrorMessages[ErrorCodes.WEBHOOK_SIGNATURE_INVALID]);
+        throw new NotValidServerError({
+          context: this,
+          code: ErrorCodes.WEBHOOK_SIGNATURE_INVALID,
+        });
       }
 
       return await this.paymentsService.processWebhook(PaymentGateway.RAZORPAY, {
@@ -48,14 +49,19 @@ export class WebhookService {
       const isValid = await this.verifyWebhookSignature(PaymentGateway.CASHFREE, signature, payload, rawBody);
 
       if (!isValid) {
-        throw new UnauthorizedException(ErrorMessages[ErrorCodes.WEBHOOK_SIGNATURE_INVALID]);
+        throw new NotValidServerError({
+          context: this,
+          code: ErrorCodes.WEBHOOK_SIGNATURE_INVALID,
+        });
       }
 
-      return await this.paymentsService.processWebhook(PaymentGateway.CASHFREE, {
+      const webhookResponse = await this.paymentsService.processWebhook(PaymentGateway.CASHFREE, {
         payload,
         signature,
         rawBody,
       });
+
+      return webhookResponse;
     } catch (error) {
       this.monitoringService.error('Failed to process Cashfree webhook', {
         context: 'WebhookService',
@@ -97,7 +103,7 @@ export class WebhookService {
 
   private verifyRazorpaySignature(signature: string, rawBody: string): boolean {
     const expectedSignature = crypto
-      .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET)
+      .createHmac('sha256', this.configService.razorpay.webhookSecret)
       .update(rawBody)
       .digest('hex');
 
@@ -106,7 +112,7 @@ export class WebhookService {
 
   private verifyCashfreeSignature(signature: string, rawBody: string): boolean {
     const expectedSignature = crypto
-      .createHmac('sha256', process.env.CASHFREE_WEBHOOK_SECRET)
+      .createHmac('sha256', this.configService.cashfree.webhookSecret)
       .update(rawBody)
       .digest('base64');
 

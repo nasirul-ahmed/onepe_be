@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as crypto from 'crypto';
 import Razorpay from 'razorpay';
+import { PaymentsConfigService } from 'src/configuration/payments';
 import { MonitoringService } from '../../monitoring';
 import { CreatePaymentDto } from '../dto/create-payment.dto';
 import { ProcessWebhookDto } from '../dto/process-webhook.dto';
@@ -10,15 +11,18 @@ import { BasePaymentProvider } from './base-payment.provider';
 export class RazorpayProvider extends BasePaymentProvider {
   private razorpay: Razorpay;
 
-  constructor(private readonly monitoringService: MonitoringService) {
+  constructor(
+    private readonly monitoringService: MonitoringService,
+    private readonly configService: PaymentsConfigService,
+  ) {
     super();
     this.razorpay = new Razorpay({
-      key_id: process.env.RAZORPAY_KEY_ID,
-      key_secret: process.env.RAZORPAY_KEY_SECRET,
+      key_id: this.configService.razorpay.keyId,
+      key_secret: this.configService.razorpay.keySecret,
     });
   }
 
-  async createPayment(createPaymentDto: CreatePaymentDto): Promise<any> {
+  async createPayment<T = any>(createPaymentDto: CreatePaymentDto): Promise<T> {
     try {
       const options = {
         amount: createPaymentDto.amount * 100, // Convert to paise
@@ -37,7 +41,7 @@ export class RazorpayProvider extends BasePaymentProvider {
         data: { orderId: order.id, transactionId: createPaymentDto.transactionId },
       });
 
-      return order;
+      return order as T;
     } catch (error) {
       this.monitoringService.error('Failed to create Razorpay order', {
         context: 'RazorpayProvider',
@@ -48,10 +52,10 @@ export class RazorpayProvider extends BasePaymentProvider {
     }
   }
 
-  async verifyPayment(paymentId: string): Promise<any> {
+  async verifyPayment<T = any>(paymentId: string): Promise<T> {
     try {
       const payment = await this.razorpay.payments.fetch(paymentId);
-      return payment;
+      return payment as T;
     } catch (error) {
       this.monitoringService.error('Failed to verify Razorpay payment', {
         context: 'RazorpayProvider',
@@ -62,7 +66,7 @@ export class RazorpayProvider extends BasePaymentProvider {
     }
   }
 
-  async processWebhook(webhookData: ProcessWebhookDto): Promise<any> {
+  async processWebhook<T = any>(webhookData: ProcessWebhookDto): Promise<T> {
     try {
       // Verify webhook signature
       const expectedSignature = crypto
@@ -85,7 +89,7 @@ export class RazorpayProvider extends BasePaymentProvider {
         data: { event: event.event, paymentId: event.payload.payment?.entity?.id },
       });
 
-      return event;
+      return event as T;
     } catch (error) {
       this.monitoringService.error('Failed to process Razorpay webhook', {
         context: 'RazorpayProvider',
@@ -95,7 +99,7 @@ export class RazorpayProvider extends BasePaymentProvider {
     }
   }
 
-  async refundPayment(paymentId: string, amount: number): Promise<any> {
+  async refundPayment<T = any>(paymentId: string, amount: number): Promise<T> {
     try {
       const refund = await this.razorpay.payments.refund(paymentId, {
         amount: amount * 100, // Convert to paise
@@ -106,7 +110,7 @@ export class RazorpayProvider extends BasePaymentProvider {
         data: { paymentId, refundId: refund.id },
       });
 
-      return refund;
+      return refund as T;
     } catch (error) {
       this.monitoringService.error('Failed to process Razorpay refund', {
         context: 'RazorpayProvider',

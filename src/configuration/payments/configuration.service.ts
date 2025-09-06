@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PaymentGateway } from '@shared/enums/payment.enum';
 import { ICashfreeConnectionOptions } from './cashfree/configuration';
 import { IRazorpayConnectionOptions } from './razorpay/configuration';
 
@@ -30,10 +31,10 @@ export class PaymentsConfigService {
     return !!(config?.appId && config?.secretKey);
   }
 
-  get enabledProviders(): string[] {
-    const providers: string[] = [];
-    if (this.isRazorpayEnabled) providers.push('razorpay');
-    if (this.isCashfreeEnabled) providers.push('cashfree');
+  get enabledProviders(): PaymentGateway[] {
+    const providers: PaymentGateway[] = [PaymentGateway.DEMO]; // Demo is always enabled for development
+    if (this.isRazorpayEnabled) providers.push(PaymentGateway.RAZORPAY);
+    if (this.isCashfreeEnabled) providers.push(PaymentGateway.CASHFREE);
     return providers;
   }
 

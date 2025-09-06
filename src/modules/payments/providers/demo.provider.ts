@@ -40,7 +40,7 @@ export class DemoPaymentProvider extends BasePaymentProvider {
   private readonly successRate = 0.9; // 90% success rate for demo
   private readonly demoDatabase = new Map(); // In-memory storage for demo
 
-  async createPayment(createPaymentDto: CreatePaymentDto): Promise<DemoPaymentResponse> {
+  async createPayment<T = DemoPaymentResponse>(createPaymentDto: CreatePaymentDto): Promise<T> {
     this.logger.log(`Creating demo payment for transaction: ${createPaymentDto.transactionId}`);
 
     const { transactionId, userId, amount, currency = 'INR', description = 'Demo payment' } = createPaymentDto;
@@ -94,10 +94,10 @@ export class DemoPaymentProvider extends BasePaymentProvider {
     }
 
     this.logger.log(`Demo payment ${isSuccess ? 'succeeded' : 'failed'}: ${paymentId}`);
-    return response;
+    return response as T;
   }
 
-  async verifyPayment(paymentId: string): Promise<DemoVerificationResponse> {
+  async verifyPayment<T = DemoVerificationResponse>(paymentId: string): Promise<T> {
     this.logger.log(`Verifying demo payment: ${paymentId}`);
 
     // Simulate verification delay
@@ -114,7 +114,7 @@ export class DemoPaymentProvider extends BasePaymentProvider {
         status: PaymentStatus.FAILED,
         verified: false,
         gatewayData: { error: 'Payment not found' },
-      };
+      } as T;
     }
 
     // Simulate occasional verification failures
@@ -133,10 +133,10 @@ export class DemoPaymentProvider extends BasePaymentProvider {
         signature_valid: verificationSuccess,
         payment_method: paymentData.gatewayResponse?.payment_method,
       },
-    };
+    } as T;
   }
 
-  async processWebhook(webhookData: ProcessWebhookDto): Promise<any> {
+  async processWebhook<T = any>(webhookData: ProcessWebhookDto): Promise<T> {
     this.logger.log('Processing demo webhook');
 
     // Simulate webhook processing delay
@@ -151,7 +151,7 @@ export class DemoPaymentProvider extends BasePaymentProvider {
       return {
         success: false,
         error: 'Invalid webhook signature',
-      };
+      } as T;
     }
 
     // Process demo webhook payload
@@ -177,10 +177,10 @@ export class DemoPaymentProvider extends BasePaymentProvider {
       paymentId,
       processed_at: new Date().toISOString(),
       webhook_id: `demo_wh_${Date.now()}`,
-    };
+    } as T;
   }
 
-  async refundPayment(paymentId: string, amount: number): Promise<DemoRefundResponse> {
+  async refundPayment<T = DemoRefundResponse>(paymentId: string, amount: number): Promise<T> {
     this.logger.log(`Processing demo refund for payment: ${paymentId}, amount: ${amount}`);
 
     // Simulate refund processing delay
@@ -196,7 +196,7 @@ export class DemoPaymentProvider extends BasePaymentProvider {
         amount,
         status: 'failed',
         error: 'Payment not found',
-      };
+      } as T;
     }
 
     if (paymentData.status !== PaymentStatus.SUCCESS) {
@@ -207,7 +207,7 @@ export class DemoPaymentProvider extends BasePaymentProvider {
         amount,
         status: 'failed',
         error: 'Cannot refund unsuccessful payment',
-      };
+      } as T;
     }
 
     if (amount > paymentData.amount) {
@@ -218,7 +218,7 @@ export class DemoPaymentProvider extends BasePaymentProvider {
         amount,
         status: 'failed',
         error: 'Refund amount exceeds payment amount',
-      };
+      } as T;
     }
 
     // Simulate refund success/failure
@@ -239,7 +239,7 @@ export class DemoPaymentProvider extends BasePaymentProvider {
         paymentId,
         amount,
         status: 'processed',
-      };
+      } as T;
     } else {
       return {
         success: false,
@@ -248,7 +248,7 @@ export class DemoPaymentProvider extends BasePaymentProvider {
         amount,
         status: 'failed',
         error: 'Refund processing failed',
-      };
+      } as T;
     }
   }
 

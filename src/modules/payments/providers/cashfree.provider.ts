@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { generateUUid } from '@shared/helpers/utils';
+import { HttpRequestOptions, MethodsEnum } from '@shared/http-request';
 import * as crypto from 'crypto';
+import { PaymentsConfigService } from 'src/configuration/payments';
 import { MonitoringService } from '../../monitoring';
 import { CreatePaymentDto } from '../dto/create-payment.dto';
 import { ProcessWebhookDto } from '../dto/process-webhook.dto';
@@ -9,15 +11,15 @@ import { BasePaymentProvider } from './base-payment.provider';
 @Injectable()
 export class CashfreeProvider extends BasePaymentProvider {
   private readonly cashfree: any;
-  private readonly baseUrl: string;
 
-  constructor(private readonly monitoringService: MonitoringService) {
+  constructor(
+    private readonly monitoringService: MonitoringService,
+    private readonly configService: PaymentsConfigService,
+  ) {
     super();
-    // Cashfree SDK initialization would go here
-    this.baseUrl = process.env.CASHFREE_BASE_URL || 'https://api.cashfree.com';
   }
 
-  async createPayment(createPaymentDto: CreatePaymentDto): Promise<any> {
+  async createPayment<T = any>(createPaymentDto: CreatePaymentDto): Promise<T> {
     try {
       const receipt = createPaymentDto.receipt || generateUUid();
 
@@ -35,21 +37,22 @@ export class CashfreeProvider extends BasePaymentProvider {
         },
       };
 
-      // In a real implementation, you would make API calls to Cashfree
-      const response = await fetch(`${this.baseUrl}/api/v1/order/create`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-client-id': process.env.CASHFREE_APP_ID,
-          'x-client-secret': process.env.CASHFREE_SECRET_KEY,
-        },
-        body: JSON.stringify(orderData),
+      const httpRequestOptions = new HttpRequestOptions({
+        url: `${this.configService.cashfree.baseUrl}/api/v1/order/create`,
+        method: MethodsEnum.POST,
+        body: orderData,
       });
 
-      const order = await response.json();
+      httpRequestOptions.addHeaders({
+        'Content-Type': 'application/json',
+        'x-client-id': this.configService.cashfree.appId,
+        'x-client-secret': this.configService.cashfree.secretKey,
+      });
 
-      if (!response.ok) {
-        throw new Error(order.message || 'Failed to create Cashfree order');
+      const { body: order } = await this.requestJson<typeof orderData, { order_id: string }>({ httpRequestOptions });
+
+      if (!order) {
+        throw new Error('Failed to create Cashfree order');
       }
 
       this.monitoringService.info('Cashfree payment order created', {
@@ -57,7 +60,7 @@ export class CashfreeProvider extends BasePaymentProvider {
         data: { orderId: order.order_id, transactionId: createPaymentDto.transactionId },
       });
 
-      return order;
+      return order as T;
     } catch (error) {
       this.monitoringService.error('Failed to create Cashfree order', {
         context: 'CashfreeProvider',
@@ -68,23 +71,25 @@ export class CashfreeProvider extends BasePaymentProvider {
     }
   }
 
-  async verifyPayment(paymentId: string): Promise<any> {
+  async verifyPayment<T = any>(paymentId: string): Promise<T> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/v1/order/${paymentId}`, {
-        method: 'GET',
-        headers: {
-          'x-client-id': process.env.CASHFREE_APP_ID,
-          'x-client-secret': process.env.CASHFREE_SECRET_KEY,
-        },
+      const httpRequestOptions = new HttpRequestOptions({
+        method: MethodsEnum.GET,
+        url: `${this.configService.cashfree.baseUrl}/api/v1/order/${paymentId}`,
       });
 
-      const payment = await response.json();
+      httpRequestOptions.addHeaders({
+        'x-client-id': this.configService.cashfree.appId,
+        'x-client-secret': this.configService.cashfree.secretKey,
+      });
 
-      if (!response.ok) {
-        throw new Error(payment.message || 'Failed to verify Cashfree payment');
+      const response = await this.requestJson<any, any>({ httpRequestOptions });
+
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to verify Cashfree payment');
       }
 
-      return payment;
+      return response.body as T;
     } catch (error) {
       this.monitoringService.error('Failed to verify Cashfree payment', {
         context: 'CashfreeProvider',
@@ -95,7 +100,7 @@ export class CashfreeProvider extends BasePaymentProvider {
     }
   }
 
-  async processWebhook(webhookData: ProcessWebhookDto): Promise<any> {
+  async processWebhook<T = any>(webhookData: ProcessWebhookDto): Promise<T> {
     try {
       // Verify webhook signature for Cashfree
       const generatedSignature = crypto
@@ -118,7 +123,7 @@ export class CashfreeProvider extends BasePaymentProvider {
         data: { orderId: event.orderId, paymentStatus: event.paymentStatus },
       });
 
-      return event;
+      return event as T;
     } catch (error) {
       this.monitoringService.error('Failed to process Cashfree webhook', {
         context: 'CashfreeProvider',
@@ -128,7 +133,7 @@ export class CashfreeProvider extends BasePaymentProvider {
     }
   }
 
-  async refundPayment(paymentId: string, amount: number, reason?: string): Promise<any> {
+  async refundPayment<T = any>(paymentId: string, amount: number, reason?: string): Promise<T> {
     try {
       const refundData = {
         refund_amount: amount,
@@ -136,28 +141,30 @@ export class CashfreeProvider extends BasePaymentProvider {
         refund_id: `refund_${Date.now()}`,
       };
 
-      const response = await fetch(`${this.baseUrl}/api/v1/order/${paymentId}/refund`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-client-id': process.env.CASHFREE_APP_ID,
-          'x-client-secret': process.env.CASHFREE_SECRET_KEY,
-        },
-        body: JSON.stringify(refundData),
+      const httpRequestOptions = new HttpRequestOptions({
+        url: `${this.configService.cashfree.baseUrl}/api/v1/refund/${paymentId}`,
+        method: MethodsEnum.POST,
+        body: refundData,
       });
 
-      const refund = await response.json();
+      httpRequestOptions.addHeaders({
+        'Content-Type': 'application/json',
+        'x-client-id': this.configService.cashfree.appId,
+        'x-client-secret': this.configService.cashfree.secretKey,
+      });
 
-      if (!response.ok) {
-        throw new Error(refund.message || 'Failed to process Cashfree refund');
+      const refundResponse = await this.requestJson<typeof refundData, { refund_id: string }>({ httpRequestOptions });
+
+      if (!refundResponse) {
+        throw new Error(refundResponse.message || 'Failed to process Cashfree refund');
       }
 
       this.monitoringService.info('Cashfree refund processed', {
         context: 'CashfreeProvider',
-        data: { paymentId, refundId: refund.refund_id, amount, reason },
+        data: { paymentId, refundId: refundResponse.body.refund_id, amount, reason },
       });
 
-      return refund;
+      return refundResponse.body as T;
     } catch (error) {
       this.monitoringService.error('Failed to process Cashfree refund', {
         context: 'CashfreeProvider',

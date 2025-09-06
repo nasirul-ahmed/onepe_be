@@ -12,6 +12,7 @@ async function bootstrap() {
   const logger: AppLogger = buildStartupLogger();
   const app: INestApplication = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: logger.CommonLoggerInterface,
+    rawBody: true, // Enable rawBody for webhook signature verification
   });
   app.enableCors({
     origin: true,
