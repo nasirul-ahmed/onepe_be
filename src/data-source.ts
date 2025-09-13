@@ -2,6 +2,7 @@ import * as dotenv from 'dotenv';
 import { DataSource } from 'typeorm';
 import { OTP } from './modules/auth/entities/otp.entity';
 import { Banner } from './modules/banners/entities/banner.entity';
+import { CMSUser } from './modules/cms/entities/cms-user.entity';
 import { NotificationPreference } from './modules/notifications/entities/notification-preference.entity';
 import { Notification } from './modules/notifications/entities/notification.entity';
 import { Payment } from './modules/payments/entities/payment.entity';
@@ -26,6 +27,7 @@ const AppDataSource = new DataSource({
   logging: process.env.NODE_ENV === 'development' ? ['query', 'error'] : ['error'],
   entities: [
     User,
+    CMSUser,
     Wallet,
     Transaction,
     Notification,

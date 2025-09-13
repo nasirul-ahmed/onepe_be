@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { AuthMethod, UserStatus } from '@shared/enums/user-enums';
+import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
 import { Repository } from 'typeorm';
 import { WalletService } from '../wallet/wallet.service';
 import { User } from './entities/user.entity';
@@ -71,9 +71,9 @@ export class UsersService {
     return this.usersRepository.save(user);
   }
 
-  // async findByEmail(email: string): Promise<User | null> {
-  //   return this.usersRepository.findOne({ where: { email } });
-  // }
+  async findByEmail(email: string): Promise<User | null> {
+    return this.usersRepository.findOne({ where: { email } });
+  }
 
   // async validatePassword(userId: string, password: string): Promise<boolean> {
   //   const user = await this.findById(userId);
@@ -114,4 +114,29 @@ export class UsersService {
   //   user.authMethod = authMethod;
   //   return this.usersRepository.save(user);
   // }
+
+  async updateRole(userId: string, role: UserRole): Promise<User> {
+    const user = await this.findById(userId);
+
+    if (!user) {
+      throw new Error('User not found');
+    }
+
+    user.role = role;
+    return this.usersRepository.save(user);
+  }
+
+  async createUser(userData: {
+    email: string;
+    password: string;
+    firstName: string;
+    lastName: string;
+    role: UserRole;
+    status: UserStatus;
+    authMethod: AuthMethod;
+    emailVerified: boolean;
+  }): Promise<User> {
+    const user = this.usersRepository.create(userData);
+    return this.usersRepository.save(user);
+  }
 }

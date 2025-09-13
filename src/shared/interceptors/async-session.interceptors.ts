@@ -5,7 +5,7 @@ import { catchError, tap } from 'rxjs/operators';
 import { ASYNC_STORAGE, asyncLocalStorage, IAsyncStorageData, TransportTypeEnum } from 'src/core/async-storage';
 import { REQUEST_ID_HEADER } from 'src/modules/app-logger';
 import { MonitoringService } from 'src/modules/monitoring';
-import * as UAParser from 'ua-parser-js';
+import UAParser from 'ua-parser-js';
 
 const ignorePaths = ['/health', '/metrics'];
 
@@ -21,6 +21,8 @@ export class AsyncSessionInterceptor implements NestInterceptor {
   } {
     const parser = new UAParser(userAgent);
     const result = parser.getResult();
+
+    this.monitor.debug('Parsed user agent', { context: this.constructor.name, data: result });
 
     return {
       deviceType: result.device.type || 'desktop',

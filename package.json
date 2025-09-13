@@ -21,7 +21,8 @@
     "migration:generate": "typeorm migration:generate -d dist/data-source.js",
     "migration:run": "typeorm migration:run -d dist/data-source.js",
     "migration:revert": "typeorm migration:revert -d dist/data-source.js",
-    "migration:show": "typeorm migration:show -d dist/data-source.js"
+    "migration:show": "typeorm migration:show -d dist/data-source.js",
+    "seed:cms": "npx ts-node -r tsconfig-paths/register src/scripts/seed-cms.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.879.0",
@@ -80,6 +81,7 @@
     "@types/passport": "^0",
     "@types/pg": "^8",
     "@types/supertest": "^6.0.0",
+    "@types/ua-parser-js": "0.7.39",
     "@typescript-eslint/eslint-plugin": "^8.0.0",
     "@typescript-eslint/parser": "^8.0.0",
     "env-var": "^7.5.0",

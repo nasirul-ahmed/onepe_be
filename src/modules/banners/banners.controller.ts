@@ -9,10 +9,13 @@ import {
   Query,
   Request,
   UnauthorizedException,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { CMSAdmin } from '@shared/decorators/auth.decorator';
 import { PaginatedResponseDto } from '@shared/dtos/pagination.dto';
 import { BannerPosition, BannerType } from '@shared/enums/banner.enum';
+import { CMSAuthGuard } from '@shared/guards/cms-auth.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 import { BannersService, Timeframe } from './banners.service';
 import { CreateBannerDto } from './dtos/create-banner.dto';
@@ -20,6 +23,8 @@ import { Banner } from './entities/banner.entity';
 
 @ApiTags('Banners')
 @Controller('banners')
+@CMSAdmin()
+@UseGuards(CMSAuthGuard)
 export class BannersController {
   constructor(private readonly bannersService: BannersService) {}
 

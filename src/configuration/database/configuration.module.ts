@@ -6,6 +6,7 @@ import { IMongoConnectionOptions } from '@shared/interfaces/IMongoConnectionOpti
 import { IPostgresConnectionOptions } from '@shared/interfaces/IPostgesConnectionOptions';
 import { OTP } from 'src/modules/auth/entities/otp.entity';
 import { Banner } from 'src/modules/banners/entities/banner.entity';
+import { CMSUser } from 'src/modules/cms/entities/cms-user.entity';
 import { NotificationPreference } from 'src/modules/notifications/entities/notification-preference.entity';
 import { Notification } from 'src/modules/notifications/entities/notification.entity';
 import { Payment } from 'src/modules/payments/entities/payment.entity';
@@ -44,6 +45,7 @@ import postgres from './postgress/configuration';
           type: 'postgres' as const,
           entities: [
             User,
+            CMSUser,
             Wallet,
             Transaction,
             Notification,

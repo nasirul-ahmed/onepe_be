@@ -10,6 +10,7 @@ import { SecurityConfigModule } from './configuration/security';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CacheModule } from './modules/cache/cache.module';
+import { CMSModule } from './modules/cms/cms.module';
 import { MonitoringModule } from './modules/monitoring';
 import { NotificationModule } from './modules/notifications/notification.module';
 import { PaymentsModule } from './modules/payments/payments.module';
@@ -28,6 +29,7 @@ import { WalletModule } from './modules/wallet/wallet.module';
     PaymentsConfigModule,
     SecurityConfigModule,
     CacheModule,
+    CMSModule,
     AuthModule,
     UsersModule,
     NotificationModule,
@@ -48,7 +50,7 @@ export class AppModule implements NestModule {
   constructor() {}
 
   configure(consumer: MiddlewareConsumer) {
-    // Simple middleware setup - just JWT
+    // Apply unified JWT middleware for all routes (handles both user and CMS tokens)
     consumer.apply(JwtMiddleware).forRoutes('*');
   }
 }
