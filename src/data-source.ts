@@ -3,6 +3,9 @@ import { DataSource } from 'typeorm';
 import { OTP } from './modules/auth/entities/otp.entity';
 import { Banner } from './modules/banners/entities/banner.entity';
 import { CMSUser } from './modules/cms/entities/cms-user.entity';
+import { InvitationConfig } from './modules/invitations/entities/invitation-config.entity';
+import { Invitation } from './modules/invitations/entities/invitation.entity';
+import { UserReferralStats } from './modules/invitations/entities/user-referral-stats.entity';
 import { NotificationPreference } from './modules/notifications/entities/notification-preference.entity';
 import { Notification } from './modules/notifications/entities/notification.entity';
 import { Payment } from './modules/payments/entities/payment.entity';
@@ -38,8 +41,11 @@ const AppDataSource = new DataSource({
     Operator,
     Circle,
     Payment,
+    UserReferralStats,
+    InvitationConfig,
+    Invitation,
   ],
-  migrations: ['dist/migrations/*.js'],
+  migrations: ['dist/scripts/migrations/*.js', 'dist/scripts/migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',
   migrationsRun: false, // Run manually for production safety
 

@@ -2,8 +2,6 @@ import { NotificationCategory, NotificationChannel } from '@shared/enums/notific
 import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
 import * as bcrypt from 'bcrypt';
 import { Exclude } from 'class-transformer';
-import { Invitation } from 'src/modules/invitations/entities/invitation.entity';
-import { UserReferralStats } from 'src/modules/invitations/entities/user-referral-stats.entity';
 import { NotificationPreference } from 'src/modules/notifications/entities/notification-preference.entity';
 import { Notification } from 'src/modules/notifications/entities/notification.entity';
 import { Transaction } from 'src/modules/transactions/entities/transaction.entity';
@@ -176,8 +174,8 @@ export class User {
   }
 
   // invitations
-  @OneToOne(() => UserReferralStats, (stats) => stats.user, { cascade: true })
-  referralStats: UserReferralStats;
+  // @OneToOne('UserReferralStats', 'user')
+  // referralStats: any;
 
   @Column({ unique: true, nullable: true })
   referralCode: string;
@@ -191,11 +189,11 @@ export class User {
   @Column({ nullable: true })
   referralCodeGeneratedAt: Date;
 
-  @OneToMany(() => Invitation, (invitation) => invitation.inviter)
-  sentInvitations: Invitation[];
+  // @OneToMany('Invitation', 'inviter')
+  // sentInvitations: any[];
 
-  @OneToMany(() => Invitation, (invitation) => invitation.invitedUser)
-  receivedInvitations: Invitation[];
+  // @OneToMany('Invitation', 'invitedUser')
+  // receivedInvitations: any[];
 
   // Add this method to generate referral code
   generateReferralCode(): void {

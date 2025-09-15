@@ -9,7 +9,9 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { User } from '../../users/entities/user.entity';
+
+// Type-only import to avoid circular dependency
+type User = import('../../users/entities/user.entity').User;
 
 export enum InvitationStatus {
   PENDING = 'pending',
@@ -67,11 +69,11 @@ export class Invitation {
   @Column({ nullable: true })
   invitedUserId: string;
 
-  @ManyToOne(() => User, (user) => user.sentInvitations)
+  @ManyToOne('User', 'sentInvitations')
   @JoinColumn({ name: 'inviterId' })
   inviter: User;
 
-  @ManyToOne(() => User, (user) => user.receivedInvitations, { nullable: true })
+  @ManyToOne('User', 'receivedInvitations', { nullable: true })
   @JoinColumn({ name: 'invitedUserId' })
   invitedUser: User;
 

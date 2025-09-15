@@ -15,6 +15,7 @@ import { MonitoringModule } from './modules/monitoring';
 import { NotificationModule } from './modules/notifications/notification.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { PlansModule } from './modules/plans/plans.module';
+import { RechargeModule } from './modules/recharge/recharge.module';
 import { TransactionsModule } from './modules/transactions/transactions.module';
 import { UsersModule } from './modules/users/users.module';
 import { WalletModule } from './modules/wallet/wallet.module';
@@ -37,6 +38,7 @@ import { WalletModule } from './modules/wallet/wallet.module';
     TransactionsModule,
     WalletModule,
     PlansModule,
+    RechargeModule,
   ],
   providers: [
     AppConfigService,

@@ -7,7 +7,6 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { User } from '../../users/entities/user.entity';
 
 @Entity('user_referral_stats')
 export class UserReferralStats {
@@ -17,9 +16,9 @@ export class UserReferralStats {
   @Column()
   userId: string;
 
-  @OneToOne(() => User, (user) => user.referralStats)
+  @OneToOne('User', 'referralStats')
   @JoinColumn({ name: 'userId' })
-  user: User;
+  user: any;
 
   @Column({ default: 0 })
   totalInvitesSent: number;
