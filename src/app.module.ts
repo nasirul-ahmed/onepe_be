@@ -6,7 +6,6 @@ import { JwtMiddleware } from '@shared/middlewares/jwt.middleware';
 import { AppConfigModule, AppConfigService } from './configuration/app';
 import { DatabaseConfigModule } from './configuration/database';
 import { PaymentsConfigModule } from './configuration/payments';
-import { SecurityConfigModule } from './configuration/security';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CacheModule } from './modules/cache/cache.module';
@@ -28,7 +27,6 @@ import { WalletModule } from './modules/wallet/wallet.module';
     AppConfigModule,
     DatabaseConfigModule,
     PaymentsConfigModule,
-    SecurityConfigModule,
     CacheModule,
     CMSModule,
     AuthModule,

@@ -2,7 +2,6 @@ import { CanActivate, ExecutionContext, Injectable, SetMetadata } from '@nestjs/
 import { Reflector } from '@nestjs/core';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
-import { SecurityConfigService } from 'src/configuration/security';
 import { CacheService } from 'src/modules/cache/cache.service';
 
 // Rate limit metadata key
@@ -23,15 +22,9 @@ export class RateLimitGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly cacheService: CacheService,
-    private readonly securityConfig: SecurityConfigService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    // Check if security is enabled
-    if (!this.securityConfig.enabled) {
-      return true; // Skip rate limiting if security is disabled
-    }
-
     const rateLimitConfig = this.reflector.getAllAndOverride<RateLimitConfig>(RATE_LIMIT_KEY, [
       context.getHandler(),
       context.getClass(),

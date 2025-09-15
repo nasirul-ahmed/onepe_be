@@ -10,8 +10,10 @@ import {
   Post,
   Query,
   Request,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { AuthGuard } from '@shared/guards/auth.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 import { CreatePlanDto } from './dto/create-plan.dto';
 import { PlanQueryDto } from './dto/plan-query.dto';
@@ -23,6 +25,7 @@ import { PlansService } from './plans.service';
 
 @ApiTags('Plans')
 @Controller('plans')
+@UseGuards(AuthGuard)
 export class PlansController {
   constructor(private readonly plansService: PlansService) {}
 

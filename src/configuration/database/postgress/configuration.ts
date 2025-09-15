@@ -22,7 +22,12 @@ export default registerAs('database.postgres', (): IPostgresConnectionOptions =>
     ssl: env.get('POSTGRES_SSL').default('false').asBoolStrict(),
 
     // Logging
-    logging: isProd ? ['error'] : ['query', 'error'],
+    logging: isProd
+      ? ['error']
+      : [
+          // 'query',
+          'error',
+        ],
 
     // Connection pool settings for production
     extra: {

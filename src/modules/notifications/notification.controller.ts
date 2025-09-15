@@ -2,8 +2,6 @@ import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/co
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { AuthGuard } from '@shared/guards/auth.guard';
-import { RateLimitGuard } from '@shared/guards/rate-limit.guard';
-import { SecurityGuard } from '@shared/guards/security.guard';
 import { NotificationPaginatedResponseDto } from './dtos/notification-response.dto';
 import { GetUserNotificationsQueryDto } from './dtos/query-notifications.dto';
 import { NotificationPayload } from './interfaces/notification.interface';
@@ -12,7 +10,7 @@ import { NotificationQueueService } from './queues/notification-queue.service';
 
 @ApiTags('notifications')
 @Controller('notifications')
-@UseGuards(SecurityGuard, RateLimitGuard)
+@UseGuards(AuthGuard)
 export class NotificationController {
   constructor(
     private readonly notificationService: NotificationService,

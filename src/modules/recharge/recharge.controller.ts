@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Request, UseGuards, ValidationPipe } from '@nestjs/common';
-import { UserAuthGuard } from '../../shared/guards/user-auth.guard';
+import { AuthGuard } from '@shared/guards/auth.guard';
 import { CheckStatusDto, RechargeRequestDto, ValidateNumberDto } from './dto/recharge-request.dto';
 import {
   NumberValidationResponseDto,
@@ -9,7 +9,7 @@ import {
 import { RechargeService } from './recharge.service';
 
 @Controller('recharge')
-@UseGuards(UserAuthGuard)
+@UseGuards(AuthGuard)
 export class RechargeController {
   constructor(private readonly rechargeService: RechargeService) {}
 

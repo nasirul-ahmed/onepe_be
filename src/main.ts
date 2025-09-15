@@ -23,8 +23,6 @@ async function bootstrap() {
   const appConfig: AppConfigService = app.get(AppConfigService);
   const monitor: MonitoringService = app.get(MonitoringService);
 
-  monitor.info('App Conifgs', { data: appConfig });
-
   // Simple interceptor setup - just the essential session interceptor
   app.useGlobalInterceptors(new AsyncSessionInterceptor(monitor));
   app.useGlobalPipes(

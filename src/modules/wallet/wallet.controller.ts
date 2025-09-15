@@ -13,10 +13,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { UserOnly } from '@shared/decorators/auth.decorator';
 import { AuthGuard } from '@shared/guards/auth.guard';
-import { RateLimit, RateLimitGuard } from '@shared/guards/rate-limit.guard';
-import { RolesGuard } from '@shared/guards/roles.guard';
-import { SecurityGuard } from '@shared/guards/security.guard';
-import { UserAuthGuard } from '@shared/guards/user-auth.guard';
+import { RateLimit } from '@shared/guards/rate-limit.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 import { TransactionPaginatedResponseDto } from '../transactions/dtos/transaction-response.dto';
 import { GetWalletTransactionsQueryDto } from './dtos/query-wallet-transactions.dto';
@@ -27,7 +24,7 @@ import { WalletService } from './wallet.service';
 @ApiTags('Wallet')
 @ApiBearerAuth()
 @UserOnly()
-@UseGuards(SecurityGuard, AuthGuard, RolesGuard, UserAuthGuard, RateLimitGuard)
+@UseGuards(AuthGuard)
 @RateLimit({ ttl: 60, limit: 50 }) // Applied to ALL wallet routes
 @Controller('wallet')
 export class WalletController {

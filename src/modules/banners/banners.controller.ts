@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CMSAdmin } from '@shared/decorators/auth.decorator';
+import { Public } from '@shared/decorators/public.decorator';
 import { PaginatedResponseDto } from '@shared/dtos/pagination.dto';
 import { BannerPosition, BannerType } from '@shared/enums/banner.enum';
 import { CMSAuthGuard } from '@shared/guards/cms-auth.guard';
@@ -23,12 +24,12 @@ import { Banner } from './entities/banner.entity';
 
 @ApiTags('Banners')
 @Controller('banners')
-@CMSAdmin()
-@UseGuards(CMSAuthGuard)
 export class BannersController {
   constructor(private readonly bannersService: BannersService) {}
 
   @Post()
+  @UseGuards(CMSAuthGuard)
+  @CMSAdmin()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Create a new banner' })
   @ApiResponse({ status: 201, description: 'Banner created successfully', type: Banner })
@@ -43,6 +44,8 @@ export class BannersController {
   }
 
   @Get()
+  @UseGuards(CMSAuthGuard)
+  @CMSAdmin()
   @ApiOperation({ summary: 'Get all banners with pagination' })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
@@ -69,6 +72,7 @@ export class BannersController {
   }
 
   @Get('active')
+  @Public()
   @ApiOperation({ summary: 'Get active banners for display' })
   @ApiQuery({ name: 'position', required: false, enum: BannerPosition })
   @ApiResponse({ status: 200, description: 'List of active banners', type: [Banner] })
@@ -77,6 +81,7 @@ export class BannersController {
   }
 
   @Get(':id')
+  @Public()
   @ApiOperation({ summary: 'Get a banner by ID' })
   @ApiResponse({ status: 200, description: 'Banner details', type: Banner })
   async findOne(@Param('id') id: string) {
@@ -84,6 +89,8 @@ export class BannersController {
   }
 
   @Patch(':id')
+  @UseGuards(CMSAuthGuard)
+  @CMSAdmin()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Update a banner' })
   @ApiResponse({ status: 200, description: 'Banner updated successfully', type: Banner })
@@ -102,6 +109,8 @@ export class BannersController {
   }
 
   @Delete(':id')
+  @UseGuards(CMSAuthGuard)
+  @CMSAdmin()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Delete a banner' })
   @ApiResponse({ status: 200, description: 'Banner deleted successfully' })
@@ -110,6 +119,7 @@ export class BannersController {
   }
 
   @Post(':id/impression')
+  @Public()
   @ApiOperation({ summary: 'Record a banner impression' })
   @ApiResponse({ status: 200, description: 'Impression recorded successfully' })
   async recordImpression(@Param('id') id: string) {
@@ -118,6 +128,7 @@ export class BannersController {
   }
 
   @Post(':id/click')
+  @Public()
   @ApiOperation({ summary: 'Record a banner click' })
   @ApiResponse({ status: 200, description: 'Click recorded successfully' })
   async recordClick(@Param('id') id: string) {
@@ -126,6 +137,8 @@ export class BannersController {
   }
 
   @Get('stats/performance')
+  @UseGuards(CMSAuthGuard)
+  @CMSAdmin()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get banner performance statistics' })
   @ApiQuery({ name: 'timeframe', required: false, enum: Timeframe })
