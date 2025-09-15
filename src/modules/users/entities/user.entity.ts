@@ -2,6 +2,8 @@ import { NotificationCategory, NotificationChannel } from '@shared/enums/notific
 import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
 import * as bcrypt from 'bcrypt';
 import { Exclude } from 'class-transformer';
+import { Invitation } from 'src/modules/invitations/entities/invitation.entity';
+import { UserReferralStats } from 'src/modules/invitations/entities/user-referral-stats.entity';
 import { NotificationPreference } from 'src/modules/notifications/entities/notification-preference.entity';
 import { Notification } from 'src/modules/notifications/entities/notification.entity';
 import { Transaction } from 'src/modules/transactions/entities/transaction.entity';
@@ -171,5 +173,35 @@ export class User {
       ...this.notificationSettings,
       ...settings,
     };
+  }
+
+  // invitations
+  @OneToOne(() => UserReferralStats, (stats) => stats.user, { cascade: true })
+  referralStats: UserReferralStats;
+
+  @Column({ unique: true, nullable: true })
+  referralCode: string;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
+  totalReferralEarnings: number;
+
+  @Column({ default: 0 })
+  referralCount: number;
+
+  @Column({ nullable: true })
+  referralCodeGeneratedAt: Date;
+
+  @OneToMany(() => Invitation, (invitation) => invitation.inviter)
+  sentInvitations: Invitation[];
+
+  @OneToMany(() => Invitation, (invitation) => invitation.invitedUser)
+  receivedInvitations: Invitation[];
+
+  // Add this method to generate referral code
+  generateReferralCode(): void {
+    const base = this.email?.split('@')[0] || this.phone?.slice(-4) || 'USER';
+    const random = Math.random().toString(36).substr(2, 4).toUpperCase();
+    this.referralCode = `${base}${random}`.toUpperCase().substr(0, 10);
+    this.referralCodeGeneratedAt = new Date();
   }
 }
