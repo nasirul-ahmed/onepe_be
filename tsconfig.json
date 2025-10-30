@@ -19,7 +19,12 @@
     "forceConsistentCasingInFileNames": false,
     "noFallthroughCasesInSwitch": false,
     "paths": {
-      "@shared/*": ["src/shared/*"]
+      "@shared/*": ["src/shared/*"],
+      "@onepe/logger": ["libs/modules/app-logger"],
+      "@onepe/monitoring": ["libs/modules/monitoring"],
+      "@onepe/modules/*": ["libs/modules/*"],
+      "@onepe/shared/*": ["libs/shared/*"],
+      "@onepe/configuration/*": ["libs/configurations/src/*"]
     }
   }
 }
