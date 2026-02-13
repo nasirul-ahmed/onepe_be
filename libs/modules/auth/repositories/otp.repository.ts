@@ -1,5 +1,5 @@
 import { DataSource } from 'typeorm';
-import { OTP } from '../entities/otp.entity';
+import { OTP } from '../../database/entities/otp.entity';
 
 export const OTPRepository = (dataSource: DataSource) =>
   dataSource.getRepository(OTP).extend({

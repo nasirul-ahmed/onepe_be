@@ -1,5 +1,5 @@
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
-import { Notification } from '../entities/notification.entity';
+import { Notification } from '../../database/entities/notification.entity';
 
 export interface NotificationPayload {
   userId: string;

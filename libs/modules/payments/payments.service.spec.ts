@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { CreatePaymentDto } from './dto/create-payment.dto';
-import { Payment } from './entities/payment.entity';
+import { Payment } from '../database/entities/payment.entity';
 import { DemoPaymentProvider } from './providers/demo.provider';
 import { PaymentsService } from './services/payments.service';
 

@@ -4,10 +4,10 @@ import { ErrorCodes, ErrorMessages } from '@shared/constants';
 import { TransactionType } from '@shared/enums/transaction.enum';
 import { MonitoringService } from 'src/modules/monitoring';
 import { In, Repository } from 'typeorm';
-import { User } from '../../users/entities/user.entity';
+import { User } from '../../database/entities/user.entity';
 import { WalletService } from '../../wallet/wallet.service';
-import { Invitation, InvitationStatus } from '../entities/invitation.entity';
-import { UserReferralStats } from '../entities/user-referral-stats.entity';
+import { Invitation, InvitationStatus } from '../../database/entities/invitation.entity';
+import { UserReferralStats } from '../../database/entities/user-referral-stats.entity';
 import { InvitationConfigService } from './invitation-config.service';
 
 @Injectable()

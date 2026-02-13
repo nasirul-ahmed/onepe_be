@@ -8,7 +8,7 @@ import { timer } from '@shared/helpers/utils';
 import { Job } from 'bullmq';
 import { Repository } from 'typeorm';
 import { MonitoringService } from '../../monitoring';
-import { User } from '../../users/entities/user.entity';
+import { User } from '../../database/entities/user.entity';
 import { NotificationJob } from '../interfaces/notification.interface';
 import { NotificationService } from '../notification.service';
 

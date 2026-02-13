@@ -18,10 +18,10 @@ import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 import { CreatePlanDto } from './dto/create-plan.dto';
 import { PlanQueryDto } from './dto/plan-query.dto';
 import { UpdatePlanDto } from './dto/update-plan.dto';
-import { Circle } from './entities/circle.entity';
-import { Operator } from './entities/operator.entity';
-import { Plan } from './entities/plan.entity';
 import { PlansService } from './plans.service';
+import { Plan } from '../database/entities/plan.entity';
+import { Operator } from '../database/entities/operator.entity';
+import { Circle } from '../database/entities/circle.entity';
 
 @ApiTags('Plans')
 @Controller('plans')

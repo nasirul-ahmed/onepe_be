@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
 import { PlansService } from '../plans/plans.service';
 import { TransactionsService } from '../transactions/transactions.service';
-import { User } from '../users/entities/user.entity';
+import { User } from '../database/entities/user.entity';
 import { WalletService } from '../wallet/wallet.service';
 import { CheckStatusDto, RechargeRequestDto, ValidateNumberDto } from './dto/recharge-request.dto';
 import {

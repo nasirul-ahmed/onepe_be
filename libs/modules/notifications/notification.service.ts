@@ -7,8 +7,8 @@ import { In, Repository } from 'typeorm';
 import { MonitoringService } from '../monitoring';
 import { UsersService } from '../users/users.service';
 import { PushService } from './channels/push/push.service';
-import { NotificationPreference } from './entities/notification-preference.entity';
-import { Notification } from './entities/notification.entity';
+import { NotificationPreference } from '../database/entities/notification-preference.entity';
+import { Notification } from '../database/entities/notification.entity';
 import { NotificationChannelInterface, NotificationPayload } from './interfaces/notification.interface';
 import { NotificationQueueService } from './queues/notification-queue.service';
 

@@ -11,7 +11,7 @@ import {
 } from 'typeorm';
 
 // Type-only import to avoid circular dependency
-type User = import('../../users/entities/user.entity').User;
+type User = import('./user.entity').User;
 
 export enum InvitationStatus {
   PENDING = 'pending',

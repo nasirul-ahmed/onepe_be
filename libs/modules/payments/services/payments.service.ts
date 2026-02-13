@@ -10,7 +10,7 @@ import { MoreThanOrEqual, Repository } from 'typeorm';
 import { CreatePaymentDto } from '../dto/create-payment.dto';
 import { PaymentQueryDto } from '../dto/payment-query.dto';
 import { RefundDto } from '../dto/refund.dto';
-import { Payment } from '../entities/payment.entity';
+import { Payment } from '../../database/entities/payment.entity';
 import { PaymentProviderFactory } from '../factories/payment-provider.factory';
 import { DemoPaymentProvider } from '../providers/demo.provider';
 import { PaymentOperationsStrategy } from '../strategies/payment-operations.strategy';

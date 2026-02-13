@@ -12,8 +12,8 @@ import { CacheService } from '../cache/cache.service';
 import { MonitoringService } from '../monitoring';
 import { Transaction } from '../transactions/entities/transaction.entity';
 import { TransactionsService } from '../transactions/transactions.service';
-import { User } from '../users/entities/user.entity';
-import { Wallet } from './entities/wallet.entity';
+import { User } from '../database/entities/user.entity';
+import { Wallet } from '../database/entities/wallet.entity';
 
 @Injectable()
 export class WalletService {

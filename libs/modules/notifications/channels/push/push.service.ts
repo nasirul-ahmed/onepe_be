@@ -7,7 +7,7 @@ import { Message } from 'firebase-admin/lib/messaging/messaging-api';
 import { FirebaseConfigService } from 'src/configuration/firebase';
 import { MonitoringService } from 'src/modules/monitoring';
 import { UsersService } from 'src/modules/users/users.service';
-import { Notification } from '../../entities/notification.entity';
+import { Notification } from '../../../database/entities/notification.entity';
 import { NotificationChannelInterface, NotificationPayload } from '../../interfaces/notification.interface';
 
 export type TopicMessageResponse = admin.messaging.MessagingTopicManagementResponse;

@@ -1,21 +1,47 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { CreateAdminDto, RequestOtpDto, VerifyOtpDto } from '@onepe/shared/dtos/auth.dto';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { AuthMethod, UserStatus } from '@shared/enums/user-enums';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
-import { JWTService } from '../jwt/jwt.service';
+import * as bcrypt from 'bcrypt';
+import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
-import { RequestOtpDto, VerifyOtpDto } from './dtos/login.dto';
+import { CMSUser } from '../database/entities/cms-user.entity';
 import { IToken } from './interfaces/token.interface';
 import { OTPService } from './services/otp.service';
+import { User } from '../database/entities/user.entity';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly usersService: UsersService,
-    private readonly jwtService: JWTService,
+    private readonly jwtService: JwtService,
     private readonly otpService: OTPService,
+    private userRepository: Repository<CMSUser>,
   ) {}
+
+  async generateTokens(user: Record<string, string>) {
+    const payload = {
+      sub: user.id,
+      role: user.role,
+    };
+
+    const accessToken = this.jwtService.sign(payload, {
+      secret: process.env.JWT_SECRET,
+      expiresIn: '30m',
+    });
+
+    const refreshToken = this.jwtService.sign(payload, {
+      secret: process.env.JWT_REFRESH_SECRET,
+      expiresIn: '7d',
+    });
+
+    return { accessToken, refreshToken };
+  }
+
+  // User login with mobile number and OTP
 
   async requestMobileOTP(requestOtpDto: RequestOtpDto) {
     const { phone } = requestOtpDto;
@@ -71,7 +97,7 @@ export class AuthService {
       authMethod: AuthMethod.MOBILE,
     };
 
-    const accessToken = this.jwtService.generateToken(payload);
+    const accessToken = this.jwtService.sign(payload);
 
     return {
       access_token: accessToken,
@@ -84,5 +110,44 @@ export class AuthService {
         role: user.role,
       },
     };
+  }
+
+  // Admin login with email and password
+  async cmsLogin(email: string, password: string) {
+    const user = await this.usersService.findByEmail(email);
+
+    if (!user) throw new UnauthorizedException();
+
+    const isValid = await bcrypt.compare(password, user.password);
+
+    if (!isValid) throw new UnauthorizedException();
+
+    const payload: IToken = {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      authMethod: AuthMethod.EMAIL,
+    };
+
+    return {
+      access_token: this.jwtService.sign(payload),
+    };
+  }
+
+  async createAdmin(createAdminDto: CreateAdminDto) {
+    const { email, password } = createAdminDto;
+
+    const existing = await this.usersService.findByEmail(email);
+    if (existing) {
+      throw new Error('User already exists, Please login');
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+
+    const user = this.userRepository.create({
+      password: hashedPassword,
+      ...createAdminDto,
+    });
+    return this.userRepository.save(user);
   }
 }

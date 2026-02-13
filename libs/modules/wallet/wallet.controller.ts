@@ -18,7 +18,7 @@ import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 import { TransactionPaginatedResponseDto } from '../transactions/dtos/transaction-response.dto';
 import { GetWalletTransactionsQueryDto } from './dtos/query-wallet-transactions.dto';
 import { SetPinDto, TransferDto } from './dtos/wallet.dto';
-import { Wallet } from './entities/wallet.entity';
+import { Wallet } from '../database/entities/wallet.entity';
 import { WalletService } from './wallet.service';
 
 @ApiTags('Wallet')

@@ -6,7 +6,7 @@ import { BannerPosition } from '@shared/enums/banner.enum';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import { CreateBannerDto } from './dtos/create-banner.dto';
-import { Banner } from './entities/banner.entity';
+import { Banner } from '../database/entities/banner.entity';
 
 export enum Timeframe {
   DAY = 'day',

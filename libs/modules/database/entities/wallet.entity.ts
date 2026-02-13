@@ -11,7 +11,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { User } from '../../../modules/users/entities/user.entity';
+import { User } from './user.entity';
 
 /**
  * Wallet entity for Postgres. Represents a user's wallet for recharge/payments.

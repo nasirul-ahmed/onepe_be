@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { RedisClientConfigModule, RedisClientConfigService } from '@onepe/configuration/redis-client';
 import { AuthController } from './auth.controller';
-import { AuthProxy } from './auth.proxy';
 
 @Module({
   imports: [
@@ -18,6 +17,5 @@ import { AuthProxy } from './auth.proxy';
     ]),
   ],
   controllers: [AuthController],
-  providers: [AuthProxy],
 })
 export class AuthModule {}

@@ -20,7 +20,7 @@ import { CMSAuthGuard } from '@shared/guards/cms-auth.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 import { BannersService, Timeframe } from './banners.service';
 import { CreateBannerDto } from './dtos/create-banner.dto';
-import { Banner } from './entities/banner.entity';
+import { Banner } from '../database/entities/banner.entity';
 
 @ApiTags('Banners')
 @Controller('banners')

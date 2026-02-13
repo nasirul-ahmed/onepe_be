@@ -1,5 +1,6 @@
 export enum UserRole {
   USER = 'user',
+  CMS = 'cms',
 }
 
 export enum UserStatus {

@@ -18,10 +18,6 @@ export class JWTConfigService {
     return this.configService.get<string>('jwt.validity');
   }
 
-  get adminSecret(): string {
-    return this.configService.get<string>('jwt.adminSecret');
-  }
-
   get disableDupCheck(): string {
     return this.configService.get<string>('jwt.disableDupCheck');
   }
