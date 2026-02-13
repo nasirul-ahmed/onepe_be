@@ -19,6 +19,7 @@
     "forceConsistentCasingInFileNames": false,
     "noFallthroughCasesInSwitch": false,
     "paths": {
+      "@onepe/apps/*": ["apps/*"],
       "@shared/*": ["src/shared/*"],
       "@onepe/logger": ["libs/modules/app-logger"],
       "@onepe/monitoring": ["libs/modules/monitoring"],

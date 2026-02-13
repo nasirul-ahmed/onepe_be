@@ -4,7 +4,7 @@
 
 ```ts
 import { Module } from '@nestjs/common';
-import { RedisModule } from '@pbf/redis';
+import { RedisModule } from '@onepe/redis';
 import { AppController } from './app.controller';
 
 @Module({
@@ -22,7 +22,7 @@ export class AppModule {}
 
 ```ts
 import { Module } from '@nestjs/common';
-import { RedisModule, RedisDatabase } from '@pbf/redis';
+import { RedisModule, RedisDatabase } from '@onepe/redis';
 import { AppController } from './app.controller';
 
 @Module({
@@ -47,7 +47,7 @@ export class AppModule {}
 
 ```ts
 import { Controller, Get } from '@nestjs/common';
-import { InjectRedis, Redis, RedisDatabase } from '@pbf/redis';
+import { InjectRedis, Redis, RedisDatabase } from '@onepe/redis';
 
 @Controller()
 export class AppController {

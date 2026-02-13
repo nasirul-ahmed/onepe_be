@@ -1,5 +1,5 @@
 import { HealthCheckError, HealthIndicator, HealthIndicatorResult } from '@nestjs/terminus';
-import { Redis } from '@pbf/redis';
+import { Redis } from 'src/redis';
 
 export class RedisHealthIndicator extends HealthIndicator {
   constructor(private readonly redisClient: Redis) {

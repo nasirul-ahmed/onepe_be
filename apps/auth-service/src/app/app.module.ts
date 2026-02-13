@@ -7,6 +7,7 @@ import { CacheModule } from '@onepe/modules/cache/cache.module';
 import { CMSModule } from '@onepe/modules/cms/cms.module';
 import { InvitationsModule } from '@onepe/modules/invitations/invation.module';
 import { UsersModule } from '@onepe/modules/users/users.module';
+import { AuthController } from '../controllers/auth.controller';
 
 @Module({
   imports: [
@@ -19,6 +20,6 @@ import { UsersModule } from '@onepe/modules/users/users.module';
     CMSModule,
     InvitationsModule,
   ],
-  controllers: [],
+  controllers: [AuthController],
 })
 export class AppModule {}
