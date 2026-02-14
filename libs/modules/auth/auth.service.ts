@@ -1,17 +1,16 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { CreateAdminDto, RequestOtpDto, VerifyOtpDto } from '@onepe/shared/dtos/auth.dto';
 import { ErrorCodes } from '@shared/constants/error-codes';
+import { CreateAdminDto, RequestOtpDto, VerifyOtpDto } from '@shared/dtos/auth.dto';
 import { AuthMethod, UserStatus } from '@shared/enums/user-enums';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
+import { IToken } from '@shared/interfaces/IToken';
 import * as bcrypt from 'bcrypt';
 import { Repository } from 'typeorm';
-import { UsersService } from '../users/users.service';
 import { CMSUser } from '../database/entities/cms-user.entity';
-import { IToken } from './interfaces/token.interface';
+import { UsersService } from '../users/users.service';
 import { OTPService } from './services/otp.service';
-import { User } from '../database/entities/user.entity';
 
 @Injectable()
 export class AuthService {

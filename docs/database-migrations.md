@@ -10,7 +10,7 @@ This document explains the database migration system setup for the OneP backend,
 
 Our application has two different database configuration needs:
 
-- **Runtime Configuration** (`src/configuration/database/`): Used by the NestJS application during runtime
+- **Runtime Configuration** (`@configuration/database/`): Used by the NestJS application during runtime
 - **CLI Configuration** (`src/data-source.ts`): Used by TypeORM CLI for migrations, schema generation, and other development tasks
 
 ### 2. **Migration Management**
@@ -221,7 +221,7 @@ yarn migration:revert
 Our entities are organized by modules:
 
 ```
-src/modules/
+@modules/
 ├── auth/entities/
 │   └── otp.entity.ts
 ├── banners/entities/

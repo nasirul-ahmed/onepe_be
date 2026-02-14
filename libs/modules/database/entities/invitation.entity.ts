@@ -1,4 +1,4 @@
-// src/modules/invitations/entities/invitation.entity.ts
+// @modules/invitations/entities/invitation.entity.ts
 import {
   Column,
   CreateDateColumn,

@@ -1,10 +1,10 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
+import { PaymentsConfigService } from '@configuration/payments';
 import { Injectable } from '@nestjs/common';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { PaymentGateway } from '@shared/enums/payment.enum';
 import { NotValidServerError } from '@shared/errors/server/not-valid.error';
 import * as crypto from 'crypto';
-import { PaymentsConfigService } from 'src/configuration/payments';
 import { MonitoringService } from '../../monitoring';
 import { PaymentsService } from './payments.service';
 

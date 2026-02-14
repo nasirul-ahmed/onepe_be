@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PaymentGateway } from '@shared/enums/payment.enum';
-import { DemoPaymentProvider } from '../src/modules/payments/providers/demo.provider';
+import { DemoPaymentProvider } from '../@modules/payments/providers/demo.provider';
 
 /**
  * Performance Testing Script for Demo Payment Provider

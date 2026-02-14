@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import { JWTConfigModule } from 'src/configuration/jwt';
+import { JWTConfigModule } from '@configuration/jwt';
 import { JWTService } from './jwt.service';
 
 @Global()

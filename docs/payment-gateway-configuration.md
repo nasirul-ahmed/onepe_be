@@ -50,7 +50,7 @@ CASHFREE_BASE_URL=https://api.cashfree.com
 ### 1. **Razorpay Configuration**
 
 ```typescript
-// src/configuration/payments/razorpay/configuration.ts
+// @configuration/payments/razorpay/configuration.ts
 export interface IRazorpayConnectionOptions {
   keyId: string;
   keySecret: string;
@@ -61,7 +61,7 @@ export interface IRazorpayConnectionOptions {
 ### 2. **Cashfree Configuration**
 
 ```typescript
-// src/configuration/payments/cashfree/configuration.ts
+// @configuration/payments/cashfree/configuration.ts
 export interface ICashfreeConnectionOptions {
   appId: string;
   secretKey: string;
@@ -344,7 +344,7 @@ export class AppModule {}
 ### 2. **Use in Payment Module**
 
 ```typescript
-// src/modules/payments/payment.module.ts
+// @modules/payments/payment.module.ts
 import { Module } from '@nestjs/common';
 import { PaymentsConfigModule } from '@configuration/payments';
 

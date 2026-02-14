@@ -1,5 +1,5 @@
+import { User } from '@modules/database/entities/user.entity';
 import { NotificationCategory, NotificationChannel, NotificationStatus } from '@shared/enums/notification.enum';
-import { User } from 'src/modules/users/entities/user.entity';
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 
 @Entity('notifications')

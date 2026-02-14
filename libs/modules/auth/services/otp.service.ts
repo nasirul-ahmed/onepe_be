@@ -1,5 +1,5 @@
+import { MonitoringService } from '@monitoring';
 import { Inject, Injectable } from '@nestjs/common';
-import { MonitoringService } from 'src/modules/monitoring';
 import { MoreThan } from 'typeorm';
 import { OTP } from '../../database/entities/otp.entity';
 import { OTP_REPOSITORY_PROVIDER, OTPRepositoryType } from '../repositories/otp.repository';

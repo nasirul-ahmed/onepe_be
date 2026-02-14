@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { CacheService } from 'src/modules/cache/cache.service';
-import { MonitoringService } from 'src/modules/monitoring';
+import { CacheService } from '@modules/cache/cache.service';
+import { MonitoringService } from '@modules/monitoring';
 import { Repository } from 'typeorm';
 import { InvitationConfig } from '../../database/entities/invitation-config.entity';
 

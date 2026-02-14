@@ -39,7 +39,7 @@ FIREBASE_ENABLED=true
 ## Configuration Service Usage
 
 ```typescript
-import { FirebaseConfigService } from 'src/configuration/firebase';
+import { FirebaseConfigService } from '@configuration/firebase';
 
 @Injectable()
 export class SomeService {

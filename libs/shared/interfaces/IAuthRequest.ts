@@ -1,5 +1,5 @@
 import { Request } from 'express';
-import { IToken } from 'src/modules/auth/interfaces/token.interface';
+import { IToken } from './IToken';
 
 export interface AuthenticatedRequest extends Request {
   authUser?: IToken;

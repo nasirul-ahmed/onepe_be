@@ -1,10 +1,10 @@
+import { REQUEST_ID_HEADER } from '@logger';
+import { MonitoringService } from '@monitoring';
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import { generateUUid } from '@shared/helpers/utils';
+import { ASYNC_STORAGE, asyncLocalStorage, IAsyncStorageData, TransportTypeEnum } from 'core/async-storage';
 import { Observable, throwError } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
-import { ASYNC_STORAGE, asyncLocalStorage, IAsyncStorageData, TransportTypeEnum } from 'src/core/async-storage';
-import { REQUEST_ID_HEADER } from 'src/modules/app-logger';
-import { MonitoringService } from 'src/modules/monitoring';
 import UAParser from 'ua-parser-js';
 
 const ignorePaths = ['/health', '/metrics'];

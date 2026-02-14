@@ -1,7 +1,6 @@
 import { Body, Controller, Get, Post, Request, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { UserOnly } from '@shared/decorators/auth.decorator';
-import { AuthGuard } from '@shared/guards/auth.guard';
+import { JwtAuthGuard } from '@shared/guards/auth.guard';
 import { sanitizeUser } from '@shared/helpers/sanitise-user';
 import { UpdateProfileDto } from './dtos/update-profile.dto';
 import { UserProfileResponseDto } from './dtos/user-profile-response.dto';
@@ -9,8 +8,7 @@ import { UsersService } from './users.service';
 
 @ApiTags('Users')
 @Controller('users')
-@UserOnly()
-@UseGuards(AuthGuard)
+@UseGuards(JwtAuthGuard)
 export class UsersController {
   constructor(private usersService: UsersService) {}
 

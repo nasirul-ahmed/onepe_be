@@ -1,7 +1,7 @@
+import { RedisClientConfigModule, RedisClientConfigService } from '@configuration/redis-client';
 import { CacheModule as NestJsCacheModule } from '@nestjs/cache-manager';
 import { Global, Module } from '@nestjs/common';
-import { RedisClientConfigModule, RedisClientConfigService } from 'src/configuration/redis-client';
-import { RedisDatabase, RedisModule } from 'src/redis';
+import { RedisDatabase, RedisModule } from '@onepe/redis';
 import { MonitoringModule } from '../monitoring';
 import { CacheService } from './cache.service';
 

@@ -9,18 +9,15 @@ import {
   Query,
   Request,
   UnauthorizedException,
-  UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { CMSAdmin } from '@shared/decorators/auth.decorator';
 import { Public } from '@shared/decorators/public.decorator';
 import { PaginatedResponseDto } from '@shared/dtos/pagination.dto';
 import { BannerPosition, BannerType } from '@shared/enums/banner.enum';
-import { CMSAuthGuard } from '@shared/guards/cms-auth.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
+import { Banner } from '../database/entities/banner.entity';
 import { BannersService, Timeframe } from './banners.service';
 import { CreateBannerDto } from './dtos/create-banner.dto';
-import { Banner } from '../database/entities/banner.entity';
 
 @ApiTags('Banners')
 @Controller('banners')
@@ -28,8 +25,6 @@ export class BannersController {
   constructor(private readonly bannersService: BannersService) {}
 
   @Post()
-  @UseGuards(CMSAuthGuard)
-  @CMSAdmin()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Create a new banner' })
   @ApiResponse({ status: 201, description: 'Banner created successfully', type: Banner })
@@ -44,8 +39,6 @@ export class BannersController {
   }
 
   @Get()
-  @UseGuards(CMSAuthGuard)
-  @CMSAdmin()
   @ApiOperation({ summary: 'Get all banners with pagination' })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
@@ -89,8 +82,6 @@ export class BannersController {
   }
 
   @Patch(':id')
-  @UseGuards(CMSAuthGuard)
-  @CMSAdmin()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Update a banner' })
   @ApiResponse({ status: 200, description: 'Banner updated successfully', type: Banner })
@@ -109,8 +100,6 @@ export class BannersController {
   }
 
   @Delete(':id')
-  @UseGuards(CMSAuthGuard)
-  @CMSAdmin()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Delete a banner' })
   @ApiResponse({ status: 200, description: 'Banner deleted successfully' })
@@ -137,8 +126,6 @@ export class BannersController {
   }
 
   @Get('stats/performance')
-  @UseGuards(CMSAuthGuard)
-  @CMSAdmin()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get banner performance statistics' })
   @ApiQuery({ name: 'timeframe', required: false, enum: Timeframe })

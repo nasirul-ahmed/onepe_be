@@ -1,8 +1,8 @@
 import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { DatabaseConfigModule } from '@onepe/configuration/database';
-import { DatabaseConfigService } from '@onepe/configuration/database/configuration.service';
+import { DatabaseConfigModule } from '@configuration/database';
+import { DatabaseConfigService } from '@configuration/database/configuration.service';
 
 @Global()
 @Module({

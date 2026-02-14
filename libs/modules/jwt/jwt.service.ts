@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { IToken } from '@shared/interfaces/IToken';
 import { sign, TokenExpiredError, verify } from 'jsonwebtoken';
-import { JWTConfigService } from 'src/configuration/jwt';
-import { IToken } from '../auth/interfaces/token.interface';
+import { JWTConfigService } from '@configuration/jwt';
 
 @Injectable()
 export class JWTService {
@@ -16,7 +16,7 @@ export class JWTService {
   }
 
   public generateAdminToken(data: IToken, expiresIn: any = this.jwtConfigService.validity): string {
-    return sign(data, this.jwtConfigService.adminSecret, { expiresIn });
+    return sign(data, this.jwtConfigService.secret, { expiresIn });
   }
 
   public async verifyJwt(token: string, secret?: string): Promise<any> {
@@ -40,6 +40,6 @@ export class JWTService {
   }
 
   public async verifyAdminToken(token: string): Promise<IToken> {
-    return this.verifyJwt(token, this.jwtConfigService.adminSecret);
+    return this.verifyJwt(token, this.jwtConfigService.secret);
   }
 }

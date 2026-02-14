@@ -1,9 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PaymentGateway } from '@shared/enums/payment.enum';
-import { PaymentProviderFactory } from '../src/modules/payments/factories/payment-provider.factory';
-import { GatewayResponseHandler } from '../src/modules/payments/handlers/gateway-response.handler';
-import { DemoPaymentProvider } from '../src/modules/payments/providers/demo.provider';
-import { PaymentOperationsStrategy } from '../src/modules/payments/strategies/payment-operations.strategy';
+import { PaymentProviderFactory } from '../@modules/payments/factories/payment-provider.factory';
+import { GatewayResponseHandler } from '../@modules/payments/handlers/gateway-response.handler';
+import { DemoPaymentProvider } from '../@modules/payments/providers/demo.provider';
+import { PaymentOperationsStrategy } from '../@modules/payments/strategies/payment-operations.strategy';
 
 describe('Payment Architecture Integration', () => {
   let factory: PaymentProviderFactory;

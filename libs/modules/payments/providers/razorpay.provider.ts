@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as crypto from 'crypto';
 import Razorpay from 'razorpay';
-import { PaymentsConfigService } from 'src/configuration/payments';
+import { PaymentsConfigService } from '@configuration/payments';
 import { MonitoringService } from '../../monitoring';
 import { CreatePaymentDto } from '../dto/create-payment.dto';
 import { ProcessWebhookDto } from '../dto/process-webhook.dto';

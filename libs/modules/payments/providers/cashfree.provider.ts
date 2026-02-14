@@ -1,8 +1,8 @@
+import { PaymentsConfigService } from '@configuration/payments';
 import { Injectable } from '@nestjs/common';
 import { generateUUid } from '@shared/helpers/utils';
-import { HttpRequestOptions, MethodsEnum } from '@shared/http-request';
 import * as crypto from 'crypto';
-import { PaymentsConfigService } from 'src/configuration/payments';
+import { HttpRequestOptions, MethodsEnum } from 'libs/http-request';
 import { MonitoringService } from '../../monitoring';
 import { CreatePaymentDto } from '../dto/create-payment.dto';
 import { ProcessWebhookDto } from '../dto/process-webhook.dto';

@@ -1,8 +1,8 @@
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PaymentGateway } from '@shared/enums/payment.enum';
-import { PaymentsModule } from 'src/modules/payments/payments.module';
-import { DemoPaymentProvider } from 'src/modules/payments/providers/demo.provider';
+import { PaymentsModule } from '@modules/payments/payments.module';
+import { DemoPaymentProvider } from '@modules/payments/providers/demo.provider';
 import request from 'supertest';
 
 describe('PaymentsController (e2e)', () => {

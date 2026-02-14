@@ -58,7 +58,7 @@ The Payment Module is built using a sophisticated multi-layered architecture tha
 
 **Purpose**: Centrally manages payment provider registration and retrieval
 
-**Location**: `src/modules/payments/factories/payment-provider.factory.ts`
+**Location**: `@modules/payments/factories/payment-provider.factory.ts`
 
 **How it works**:
 ```typescript
@@ -105,7 +105,7 @@ export class PaymentProviderFactory {
 
 **Purpose**: Provides unified interface for different payment operations
 
-**Location**: `src/modules/payments/strategies/payment-operations.strategy.ts`
+**Location**: `@modules/payments/strategies/payment-operations.strategy.ts`
 
 **How it works**:
 ```typescript
@@ -144,7 +144,7 @@ export class PaymentOperationsStrategy {
 
 **Purpose**: Transforms gateway-specific responses into standardized formats
 
-**Location**: `src/modules/payments/handlers/gateway-response.handler.ts`
+**Location**: `@modules/payments/handlers/gateway-response.handler.ts`
 
 **How it works**:
 ```typescript
@@ -186,7 +186,7 @@ export class GatewayResponseHandler {
 
 **Purpose**: Coordinates all patterns to implement business requirements
 
-**Location**: `src/modules/payments/services/payments.service.ts`
+**Location**: `@modules/payments/services/payments.service.ts`
 
 **How it works**:
 ```typescript

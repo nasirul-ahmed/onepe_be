@@ -1,7 +1,6 @@
+import { AppConfigModule, AppConfigService } from '@configuration/app';
+import { LoggerConfigModule, LoggerConfigService } from '@configuration/logger';
 import { Global, Module } from '@nestjs/common';
-
-import { AppConfigModule, AppConfigService } from 'src/configuration/app';
-import { LoggerConfigModule, LoggerConfigService } from 'src/configuration/logger';
 import { AppLogger } from './services/app-logger.service';
 import { buildInternalLogger } from './services/internal-logger.service';
 

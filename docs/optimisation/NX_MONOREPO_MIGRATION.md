@@ -381,10 +381,10 @@ export class DatabaseModule {}
 mkdir -p apps/identity-service/src/domains
 
 # Move existing modules to service domains
-mv src/modules/auth apps/identity-service/src/domains/auth
-mv src/modules/users apps/identity-service/src/domains/users  
-mv src/modules/cms apps/identity-service/src/domains/cms
-mv src/modules/invitations apps/identity-service/src/domains/invitations
+mv @modules/auth apps/identity-service/src/domains/auth
+mv @modules/users apps/identity-service/src/domains/users  
+mv @modules/cms apps/identity-service/src/domains/cms
+mv @modules/invitations apps/identity-service/src/domains/invitations
 ```
 
 **Move Financial Domain to Financial Service:**
@@ -393,9 +393,9 @@ mv src/modules/invitations apps/identity-service/src/domains/invitations
 mkdir -p apps/financial-service/src/domains
 
 # Move existing modules to service domains
-mv src/modules/wallet apps/financial-service/src/domains/wallet
-mv src/modules/payments apps/financial-service/src/domains/payments
-mv src/modules/transactions apps/financial-service/src/domains/transactions
+mv @modules/wallet apps/financial-service/src/domains/wallet
+mv @modules/payments apps/financial-service/src/domains/payments
+mv @modules/transactions apps/financial-service/src/domains/transactions
 ```
 
 **Move Telecom Domain to Telecom Service:**
@@ -404,8 +404,8 @@ mv src/modules/transactions apps/financial-service/src/domains/transactions
 mkdir -p apps/telecom-service/src/domains
 
 # Move existing modules to service domains
-mv src/modules/recharge apps/telecom-service/src/domains/recharge
-mv src/modules/plans apps/telecom-service/src/domains/plans
+mv @modules/recharge apps/telecom-service/src/domains/recharge
+mv @modules/plans apps/telecom-service/src/domains/plans
 ```
 
 **Move Communication Domain to Communication Service:**
@@ -414,7 +414,7 @@ mv src/modules/plans apps/telecom-service/src/domains/plans
 mkdir -p apps/communication-service/src/domains
 
 # Move existing modules to service domains
-mv src/modules/notifications apps/communication-service/src/domains/notifications
+mv @modules/notifications apps/communication-service/src/domains/notifications
 ```
 
 #### 3.2 Update Service App Modules to Import Local Domains

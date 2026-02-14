@@ -1,11 +1,10 @@
-// src/modules/plans/plans.module.ts
+import { Circle } from '@modules/database/entities/circle.entity';
+import { Operator } from '@modules/database/entities/operator.entity';
+import { Plan } from '@modules/database/entities/plan.entity';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CacheModule } from '../cache/cache.module';
 import { MonitoringModule } from '../monitoring/monitoring.module';
-import { Circle } from './entities/circle.entity';
-import { Operator } from './entities/operator.entity';
-import { Plan } from './entities/plan.entity';
 import { PlansController } from './plans.controller';
 import { PlansService } from './plans.service';
 

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
-import { MonitoringService } from 'src/modules/monitoring';
+import { MonitoringService } from '@modules/monitoring';
 import { NotificationService } from '../notification.service';
 
 @Injectable()

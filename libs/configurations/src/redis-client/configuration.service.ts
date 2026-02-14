@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { MonitoringService } from 'src/modules/monitoring';
+import { MonitoringService } from '@modules/monitoring';
 import { IRedisClientConfigService } from './configuration.interface';
 
 export const REDIS_CONFIG_SERVICE = 'RedisClientConfigService';

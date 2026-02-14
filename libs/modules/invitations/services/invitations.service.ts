@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { InjectRepository } from '@nestjs/typeorm';
 import { ErrorCodes, ErrorMessages } from '@shared/constants';
 import { TransactionType } from '@shared/enums/transaction.enum';
-import { MonitoringService } from 'src/modules/monitoring';
+import { MonitoringService } from '@modules/monitoring';
 import { In, Repository } from 'typeorm';
 import { User } from '../../database/entities/user.entity';
 import { WalletService } from '../../wallet/wallet.service';

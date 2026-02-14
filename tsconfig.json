@@ -20,12 +20,12 @@
     "noFallthroughCasesInSwitch": false,
     "paths": {
       "@onepe/apps/*": ["apps/*"],
-      "@shared/*": ["src/shared/*"],
-      "@onepe/logger": ["libs/modules/app-logger"],
-      "@onepe/monitoring": ["libs/modules/monitoring"],
-      "@onepe/modules/*": ["libs/modules/*"],
-      "@onepe/shared/*": ["libs/shared/*"],
-      "@onepe/configuration/*": ["libs/configurations/src/*"]
+      "@shared/*": ["libs/shared/*"],
+      "@logger": ["libs/modules/app-logger"],
+      "@monitoring": ["libs/modules/monitoring"],
+      "@modules/*": ["libs/modules/*"],
+      "@configuration/*": ["libs/configurations/src/*"],
+      "@onepe/redis": ["libs/redis/src"]
     }
   }
 }

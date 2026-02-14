@@ -2,7 +2,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { NOTIFICATION_QUEUE } from '@shared/constants/queue';
 import { Queue } from 'bullmq';
-import { MonitoringService } from 'src/modules/monitoring';
+import { MonitoringService } from '@modules/monitoring';
 import { NotificationJob, NotificationPayload } from '../interfaces/notification.interface';
 
 @Injectable()

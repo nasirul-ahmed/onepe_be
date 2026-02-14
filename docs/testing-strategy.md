@@ -11,7 +11,7 @@ Test individual components in isolation.
 **Demo Provider Tests:**
 ```bash
 # Run demo provider unit tests
-yarn test src/modules/payments/providers/demo.provider.spec.ts
+yarn test @modules/payments/providers/demo.provider.spec.ts
 ```
 
 **Coverage Areas:**
@@ -28,7 +28,7 @@ Test how services work together.
 **Service Integration Tests:**
 ```bash
 # Run payments service tests
-yarn test src/modules/payments/payments.service.spec.ts
+yarn test @modules/payments/payments.service.spec.ts
 ```
 
 **Coverage Areas:**
@@ -130,7 +130,7 @@ When adding new features:
 
 ```bash
 # Run all payment-related tests
-yarn test src/modules/payments/
+yarn test @modules/payments/
 
 # Run specific test suites
 yarn test --testNamePattern="createPayment"
@@ -236,7 +236,7 @@ curl -X DELETE http://localhost:3000/payments/demo/database
 # Add to .github/workflows/test.yml
 - name: Run Payment Tests
   run: |
-    yarn test src/modules/payments/
+    yarn test @modules/payments/
     yarn test test/demo-payment-test.spec.ts
     yarn test test/performance-test.spec.ts
 ```

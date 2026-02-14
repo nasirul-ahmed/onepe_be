@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ILoggerConfig } from 'src/modules/app-logger';
+import { ILoggerConfig } from '@modules/app-logger';
 
 /**
  * Service dealing with app config based operations.

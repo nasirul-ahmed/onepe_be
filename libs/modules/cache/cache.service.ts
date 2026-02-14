@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { CatchAll } from '@shared/decorators/catch.decorator';
-import { InjectRedis, Redis, RedisDatabase } from 'src/redis';
+import { InjectRedis, Redis, RedisDatabase } from '@onepe/redis';
 import { MonitoringService } from '../monitoring';
 import { IAddToSetCacheInput } from './interfaces/add-to-set.interface';
 import { IPushToListCacheInput } from './interfaces/push-to-list-cache-input.interface';

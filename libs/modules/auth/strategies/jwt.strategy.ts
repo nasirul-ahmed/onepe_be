@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
-import { JWTConfigService } from '@onepe/configuration/jwt';
+import { JWTConfigService } from '@configuration/jwt';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 
 @Injectable()

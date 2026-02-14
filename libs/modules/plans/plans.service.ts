@@ -7,9 +7,9 @@ import { CacheService } from '../cache/cache.service';
 import { MonitoringService } from '../monitoring';
 import { CreatePlanDto } from './dto/create-plan.dto';
 import { PlanQueryDto } from './dto/plan-query.dto';
-import { Circle } from './entities/circle.entity';
-import { Operator } from './entities/operator.entity';
-import { Plan } from './entities/plan.entity';
+import { Plan } from '@modules/database/entities/plan.entity';
+import { Operator } from '@modules/database/entities/operator.entity';
+import { Circle } from '@modules/database/entities/circle.entity';
 
 @Injectable()
 export class PlansService {

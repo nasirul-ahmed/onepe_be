@@ -1,6 +1,6 @@
 import { Currency, WalletStatus } from '@shared/enums/wallet.enum';
 import { Exclude } from 'class-transformer';
-import { Transaction } from 'src/modules/transactions/entities/transaction.entity';
+import { Transaction } from '@modules/transactions/entities/transaction.entity';
 import {
   Column,
   CreateDateColumn,

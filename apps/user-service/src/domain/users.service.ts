@@ -1,16 +1,15 @@
+import { User } from '@modules/database/entities/user.entity';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
 import { Repository } from 'typeorm';
-import { User } from './entities/user.entity';
-import { WalletService } from 'src/modules/wallet/wallet.service';
+import { WalletService } from './wallet/wallet.service';
 
 @Injectable()
 export class UsersService {
   constructor(
-    @InjectRepository(User)
-    private usersRepository: Repository<User>,
     private walletService: WalletService,
+    @InjectRepository(User) private usersRepository: Repository<User>,
   ) {}
 
   async createWithPhone(phone: string): Promise<User> {

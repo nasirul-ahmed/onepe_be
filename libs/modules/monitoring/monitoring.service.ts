@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { ASYNC_STORAGE } from 'src/core/async-storage/async-storage.constants';
-import { asyncLocalStorage } from 'src/core/async-storage/async-storage.helper';
+import { ASYNC_STORAGE } from 'core/async-storage/async-storage.constants';
+import { asyncLocalStorage } from 'core/async-storage/async-storage.helper';
 import { AppLogger } from '../app-logger';
 import { IMonitoringErrorPayload, IMonitoringPayload } from './interfaces/monitoring-payload.interface';
 import { IMonitoringService } from './interfaces/monitoring-service.interface';

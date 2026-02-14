@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
-import { AuthGuard } from '@shared/guards/auth.guard';
+import { JwtAuthGuard } from '@shared/guards/auth.guard';
 import { NotificationPaginatedResponseDto } from './dtos/notification-response.dto';
 import { GetUserNotificationsQueryDto } from './dtos/query-notifications.dto';
 import { NotificationPayload } from './interfaces/notification.interface';
@@ -10,7 +10,7 @@ import { NotificationQueueService } from './queues/notification-queue.service';
 
 @ApiTags('notifications')
 @Controller('notifications')
-@UseGuards(AuthGuard)
+@UseGuards(JwtAuthGuard)
 export class NotificationController {
   constructor(
     private readonly notificationService: NotificationService,
@@ -63,7 +63,7 @@ export class NotificationController {
 
   @Get('user/:userId')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Get user notifications' })
   @ApiResponse({
     status: 200,

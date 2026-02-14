@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { HttpRequest, IHttpRequestOptions, IHttpResponse } from '@shared/http-request';
+import { HttpRequest, IHttpRequestOptions, IHttpResponse } from 'libs/http-request';
 import { CreatePaymentDto } from '../dto/create-payment.dto';
 import { ProcessWebhookDto } from '../dto/process-webhook.dto';
 import { IPaymentProvider } from '../interfaces/payment.provider';

@@ -1,11 +1,11 @@
+import { NotificationPreference } from '@modules/database/entities/notification-preference.entity';
+import { Notification } from '@modules/database/entities/notification.entity';
+import { Wallet } from '@modules/database/entities/wallet.entity';
+import { Transaction } from '@modules/transactions/entities/transaction.entity';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
 import * as bcrypt from 'bcrypt';
 import { Exclude } from 'class-transformer';
-import { NotificationPreference } from 'src/modules/notifications/entities/notification-preference.entity';
-import { Notification } from 'src/modules/notifications/entities/notification.entity';
-import { Transaction } from 'src/modules/transactions/entities/transaction.entity';
-import { Wallet } from 'src/modules/wallet/entities/wallet.entity';
 import {
   BeforeInsert,
   BeforeUpdate,

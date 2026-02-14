@@ -1,6 +1,6 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
-import { UserProfileResponseDto } from 'src/modules/users/dtos/user-profile-response.dto';
-import { User } from 'src/modules/users/entities/user.entity';
+import { User } from "@modules/database/entities/user.entity";
+import { UserProfileResponseDto } from "@modules/users/dtos/user-profile-response.dto";
+
 
 export function sanitizeUser(user: User): UserProfileResponseDto {
   if (!user) return null;

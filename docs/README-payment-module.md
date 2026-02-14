@@ -199,7 +199,7 @@ The Payment Module uses four core design patterns working together:
 ## 🔍 Code Organization
 
 ```
-src/modules/payments/
+@modules/payments/
 ├── dto/                    # Data Transfer Objects
 │   ├── create-payment.dto.ts
 │   ├── process-webhook.dto.ts

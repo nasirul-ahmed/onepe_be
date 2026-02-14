@@ -324,7 +324,7 @@ async function runAllTests() {
     console.log('✅ Configuration changes');
 
     console.log('\n🔧 For production testing, use the full NestJS test suite:');
-    console.log('   yarn test src/modules/payments/');
+    console.log('   yarn test @modules/payments/');
   } catch (error) {
     console.error('❌ Test failed:', error);
     process.exit(1);

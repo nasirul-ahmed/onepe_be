@@ -1,6 +1,6 @@
 import { Controller, Get, Param, Query, Request, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { AuthGuard } from '@shared/guards/auth.guard';
+import { JwtAuthGuard } from '@shared/guards/auth.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 import { GetTransactionsQueryDto, GetWalletTransactionsQueryDto } from './dtos/query-transactions.dto';
 import { TransactionPaginatedResponseDto } from './dtos/transaction-response.dto';
@@ -8,7 +8,7 @@ import { TransactionsService } from './transactions.service';
 
 @ApiTags('Transactions')
 @ApiBearerAuth()
-@UseGuards(AuthGuard)
+@UseGuards(JwtAuthGuard)
 @Controller('transactions')
 export class TransactionsController {
   constructor(private readonly transactionsService: TransactionsService) {}

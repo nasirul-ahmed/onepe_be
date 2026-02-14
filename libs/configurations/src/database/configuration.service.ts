@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IMongoConnectionOptions } from '@onepe/shared/interfaces/IMongoConnectionOptions';
-import { IPostgresConnectionOptions } from '@onepe/shared/interfaces/IPostgesConnectionOptions';
+import { IMongoConnectionOptions } from '@shared/interfaces/IMongoConnectionOptions';
+import { IPostgresConnectionOptions } from '@shared/interfaces/IPostgesConnectionOptions';
 
 /**
  * Service dealing with MongoDB and Postgres database config based operations.

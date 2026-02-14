@@ -1,12 +1,12 @@
 import { Body, Controller, Get, Param, Post, Query, Request, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AuthGuard } from '@shared/guards/auth.guard';
+import { JwtAuthGuard } from '@shared/guards/auth.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 import { InvitationsService } from './services/invitations.service';
 
 @ApiTags('Referrals')
 @ApiBearerAuth()
-@UseGuards(AuthGuard)
+@UseGuards(JwtAuthGuard)
 @Controller('referrals')
 export class InvitationsController {
   constructor(private readonly invitationsService: InvitationsService) {}

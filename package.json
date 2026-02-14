@@ -24,7 +24,6 @@
     "migration:show": "typeorm migration:show -d dist/libs/modules/database/data-source.js",
     "seed:cms": "npx ts-node -r tsconfig-paths/register src/scripts/seed-cms.ts",
     "start:commander": "SERVICE=commander nest start commander",
-    "start:auth-service": "SERVICE=auth-service nest start auth-service",
     "start:api-gateway": "SERVICE=api-gateway nest start api-gateway",
     "start:notification-service": "SERVICE=notification-service nest start notification-service",
     "start:payment-service": "SERVICE=payment-service nest start payment-service",

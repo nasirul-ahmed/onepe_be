@@ -1,13 +1,12 @@
 import { LoggerService as CommonLoggerService, Injectable } from '@nestjs/common';
-
-import { getAppConfigFromEnv } from 'src/configuration/app';
-import { getLoggerConfigFromEnv } from 'src/configuration/logger';
 import { ILoggerServiceConfig } from '../app-logger.interfaces';
 import { convertToPlainObject, removeSensitiveData } from '../helpers/helpers';
 import { IAppLogger, ILoggerErrorPayload, ILoggerPayload } from '../interfaces/logger.interface';
 import { sensitiveKeys } from '../sensitive-fields';
 import { AbstractLogger } from './abstract-logger.service';
 import { buildInternalLogger } from './internal-logger.service';
+import { getLoggerConfigFromEnv } from '@configuration/logger';
+import { getAppConfigFromEnv } from '@configuration/app';
 
 @Injectable()
 export class AppLogger extends AbstractLogger implements IAppLogger {

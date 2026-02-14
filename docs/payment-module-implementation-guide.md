@@ -135,7 +135,7 @@ To add a new payment provider (e.g., PayPal), follow these steps:
 #### Step 1: Create Provider Class
 
 ```typescript
-// src/modules/payments/providers/paypal.provider.ts
+// @modules/payments/providers/paypal.provider.ts
 import { Injectable } from '@nestjs/common';
 import { BasePaymentProvider } from './base-payment.provider';
 import { CreatePaymentDto } from '../dto/create-payment.dto';
@@ -208,7 +208,7 @@ export enum PaymentGateway {
 #### Step 3: Update Factory
 
 ```typescript
-// src/modules/payments/factories/payment-provider.factory.ts
+// @modules/payments/factories/payment-provider.factory.ts
 import { PayPalProvider } from '../providers/paypal.provider';
 
 @Injectable()
@@ -234,7 +234,7 @@ export class PaymentProviderFactory {
 #### Step 4: Update Response Handler
 
 ```typescript
-// src/modules/payments/handlers/gateway-response.handler.ts
+// @modules/payments/handlers/gateway-response.handler.ts
 extractPaymentInfo(gateway: PaymentGateway, gatewayResponse: any): GatewayPaymentInfo {
   switch (gateway) {
     case PaymentGateway.RAZORPAY:
@@ -275,7 +275,7 @@ private mapPayPalStatus(status: string): PaymentStatus {
 #### Step 5: Update Module
 
 ```typescript
-// src/modules/payments/payments.module.ts
+// @modules/payments/payments.module.ts
 import { PayPalProvider } from './providers/paypal.provider';
 
 @Module({

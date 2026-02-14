@@ -1,8 +1,8 @@
+import { PaymentsConfigService } from '@configuration/payments';
 import { Injectable } from '@nestjs/common';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { PaymentGateway } from '@shared/enums/payment.enum';
 import { NotValidServerError } from '@shared/errors/server/not-valid.error';
-import { PaymentsConfigService } from 'src/configuration/payments';
 import { IPaymentProvider } from '../interfaces/payment.provider';
 import { CashfreeProvider } from '../providers/cashfree.provider';
 import { DemoPaymentProvider } from '../providers/demo.provider';

@@ -1,8 +1,8 @@
+import { CacheService } from '@modules/cache/cache.service';
 import { CanActivate, ExecutionContext, Injectable, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
-import { CacheService } from 'src/modules/cache/cache.service';
 
 // Rate limit metadata key
 export const RATE_LIMIT_KEY = 'rateLimit';

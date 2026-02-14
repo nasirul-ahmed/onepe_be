@@ -1,12 +1,12 @@
+import { FirebaseConfigService } from '@configuration/firebase';
+import { MonitoringService } from '@modules/monitoring';
+import { UsersService } from '@modules/users/users.service';
 import { Injectable } from '@nestjs/common';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { NotificationStatus } from '@shared/enums/notification.enum';
 import { ClientError } from '@shared/errors/client/client.error';
 import * as admin from 'firebase-admin';
 import { Message } from 'firebase-admin/lib/messaging/messaging-api';
-import { FirebaseConfigService } from 'src/configuration/firebase';
-import { MonitoringService } from 'src/modules/monitoring';
-import { UsersService } from 'src/modules/users/users.service';
 import { Notification } from '../../../database/entities/notification.entity';
 import { NotificationChannelInterface, NotificationPayload } from '../../interfaces/notification.interface';
 
