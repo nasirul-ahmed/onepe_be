@@ -13,7 +13,7 @@ import { AppConfigService } from './configuration.service';
   imports: [
     ConfigModule.forRoot({
       load: [appConfiguration],
-      envFilePath: [`.env`],
+      envFilePath: [`.env.${process.env.SERVICE}.local`],
     }),
   ],
   providers: [ConfigService, AppConfigService],
