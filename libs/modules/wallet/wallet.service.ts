@@ -10,7 +10,7 @@ import * as bcrypt from 'bcrypt';
 import { DataSource, Repository } from 'typeorm';
 import { CacheService } from '../cache/cache.service';
 import { MonitoringService } from '../monitoring';
-import { Transaction } from '../transactions/entities/transaction.entity';
+import { Transaction } from '../database/entities/transaction.entity';
 import { TransactionsService } from '../transactions/transactions.service';
 import { User } from '../database/entities/user.entity';
 import { Wallet } from '../database/entities/wallet.entity';

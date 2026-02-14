@@ -5,7 +5,7 @@ import { PaginatedResponseDto } from '@shared/dtos/pagination.dto';
 import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { Between, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
-import { Transaction } from './entities/transaction.entity';
+import { Transaction } from '../database/entities/transaction.entity';
 
 @Injectable()
 export class TransactionsService {

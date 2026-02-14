@@ -1,8 +1,9 @@
+import { DatabaseConfigModule } from '@configuration/database';
+import { DatabaseConfigService } from '@configuration/database/configuration.service';
 import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { DatabaseConfigModule } from '@configuration/database';
-import { DatabaseConfigService } from '@configuration/database/configuration.service';
+import { DatabaseService } from './database.service';
 
 @Global()
 @Module({
@@ -20,34 +21,19 @@ import { DatabaseConfigService } from '@configuration/database/configuration.ser
     // Postgres connection
     TypeOrmModule.forRootAsync({
       imports: [DatabaseConfigModule],
-      useFactory: async (config: DatabaseConfigService) => {
-        return {
-          type: 'postgres' as const,
-          entities: [
-            // User,
-            // CMSUser,
-            // Wallet,
-            // Transaction,
-            // Notification,
-            // NotificationPreference,
-            // OTP,
-            // Banner,
-            // Plan,
-            // Operator,
-            // Circle,
-            // Payment,
-          ],
-          migrationsRun: config.postgres.migrationsRun,
-          migrationsTableName: config.postgres.migrationsTableName,
-          migrations: ['dist/migrations/*.js'],
-          ...config.postgres,
-          synchronize: process.env.NODE_ENV === 'development', // Enable for development
-        };
-      },
+      useFactory: async (config: DatabaseConfigService) => ({
+        ...config.postgres,
+        type: 'postgres' as const,
+        entities: [__dirname + '/entities/*.{ts,js}'],
+        migrationsRun: config.postgres.migrationsRun,
+        migrationsTableName: config.postgres.migrationsTableName,
+        migrations: [__dirname + '/migrations/*.{ts,js}'],
+        synchronize: process.env.NODE_ENV === 'development', // Enable for development
+      }),
       inject: [DatabaseConfigService],
     }),
   ],
-  providers: [],
-  exports: [],
+  providers: [DatabaseService],
+  exports: [DatabaseService],
 })
 export class DatabaseModule {}

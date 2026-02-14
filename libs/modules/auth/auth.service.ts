@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { CreateAdminDto, RequestOtpDto, VerifyOtpDto } from '@shared/dtos/auth.dto';
@@ -11,6 +11,7 @@ import { Repository } from 'typeorm';
 import { CMSUser } from '../database/entities/cms-user.entity';
 import { UsersService } from '../users/users.service';
 import { OTPService } from './services/otp.service';
+import { InjectRepository } from '@nestjs/typeorm';
 
 @Injectable()
 export class AuthService {
@@ -18,7 +19,7 @@ export class AuthService {
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
     private readonly otpService: OTPService,
-    private userRepository: Repository<CMSUser>,
+    @InjectRepository(CMSUser) private userRepository: Repository<CMSUser>,
   ) {}
 
   async generateTokens(user: Record<string, string>) {

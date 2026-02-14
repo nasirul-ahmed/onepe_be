@@ -1,7 +1,7 @@
 import { CacheService } from '@modules/cache/cache.service';
 import { User } from '@modules/database/entities/user.entity';
 import { Wallet } from '@modules/database/entities/wallet.entity';
-import { Transaction } from '@modules/transactions/entities/transaction.entity';
+import { Transaction } from '@modules/database/entities/transaction.entity';
 import { TransactionsService } from '@modules/transactions/transactions.service';
 import { MonitoringService } from '@monitoring';
 import { Inject, Injectable, forwardRef } from '@nestjs/common';

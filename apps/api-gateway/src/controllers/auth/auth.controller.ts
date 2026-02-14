@@ -1,6 +1,6 @@
+import { AuthService } from '@modules/auth/auth.service';
 import { Body, Controller, Post } from '@nestjs/common';
-import { AuthService } from '@onepe/modules/auth/auth.service';
-import { RequestOtpDto, VerifyOtpDto } from '@onepe/shared/dtos/auth.dto';
+import { RequestOtpDto, VerifyOtpDto } from '@shared/dtos/auth.dto';
 
 @Controller('auth')
 export class AuthController {

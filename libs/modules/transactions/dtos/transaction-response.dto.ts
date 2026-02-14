@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { PaginatedResponseDto, PaginationMetaDto } from '@shared/dtos/pagination.dto';
-import { Transaction } from '../entities/transaction.entity';
+import { Transaction } from '../../database/entities/transaction.entity';
 
 export class TransactionPaginatedResponseDto extends PaginatedResponseDto<Transaction> {
   @ApiProperty({

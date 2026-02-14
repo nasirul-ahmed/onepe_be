@@ -1,4 +1,5 @@
 export interface IPostgresConnectionOptions {
+  type: string;
   host: string;
   port: number;
   username: string;

@@ -1,8 +1,8 @@
 import { ValidationPipe } from '@nestjs/common';
-import { NotValidClientError } from '@onepe/shared/errors/client/not-valid.error';
 import { PlatformBootstrap } from 'libs/bootstrap/bootstrap';
 import { FrameworkEnum } from 'libs/bootstrap/framework.enum';
 import { AppModule } from './app/app.module';
+import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 
 new PlatformBootstrap().run({
   AppModule,

@@ -6,6 +6,7 @@ export default registerAs('database.postgres', (): IPostgresConnectionOptions =>
   const isProd = env.get('NODE_ENV').default('development').asString() === 'production';
 
   return {
+    type: 'postgres',
     // Never use synchronize in production - always use migrations
     synchronize: false,
 

@@ -10,10 +10,11 @@ import { UserReferralStats } from '../database/entities/user-referral-stats.enti
 import { InvitationsController } from './invitation.controller';
 import { InvitationConfigService } from './services/invitation-config.service';
 import { InvitationsService } from './services/invitations.service';
+import { User } from '@modules/database/entities/user.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Invitation, InvitationConfig, UserReferralStats]),
+    TypeOrmModule.forFeature([Invitation, InvitationConfig, UserReferralStats, User]),
     forwardRef(() => UsersModule),
     forwardRef(() => WalletModule),
     MonitoringModule,

@@ -9,8 +9,8 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { User } from '../../database/entities/user.entity';
-import { Wallet } from '../../database/entities/wallet.entity';
+import { User } from './user.entity';
+import { Wallet } from './wallet.entity';
 
 @Entity('transactions')
 @Index(['reference', 'provider'])
