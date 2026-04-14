@@ -24,7 +24,7 @@ const AppDataSource = new DataSource({
   port: parseInt(process.env.POSTGRES_PORT) || 5432,
   username: process.env.POSTGRES_USER || 'postgres',
   password: process.env.POSTGRES_PASSWORD || 'root',
-  database: process.env.POSTGRES_DB || 'onepe_be',
+  database: process.env.POSTGRES_DB || 'onepe_dev',
   ssl: process.env.POSTGRES_SSL === 'true',
   synchronize: true, // Always false for production
   logging: process.env.NODE_ENV === 'development' ? ['query', 'error'] : ['error'],

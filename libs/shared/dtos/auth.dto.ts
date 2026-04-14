@@ -1,9 +1,13 @@
 import { CMSRole } from '@shared/enums/cms-enums';
-import { IsMobilePhone, IsString, Length } from 'class-validator';
+import { OtpType } from '@shared/enums/otp-type.enum';
+import { IsEnum, IsMobilePhone, IsString, Length } from 'class-validator';
 
 export class RequestOtpDto {
   @IsMobilePhone('en-IN', {}, { message: 'Invalid mobile number' })
   phone: string;
+
+  @IsEnum(OtpType)
+  type: OtpType;
 }
 
 export class VerifyOtpDto {
@@ -13,6 +17,9 @@ export class VerifyOtpDto {
   @IsString()
   @Length(6, 6)
   otp: string;
+
+  @IsEnum(OtpType)
+  type: OtpType;
 }
 
 export class CreateAdminDto {
@@ -22,4 +29,3 @@ export class CreateAdminDto {
   lastName: string;
   role: CMSRole;
 }
-

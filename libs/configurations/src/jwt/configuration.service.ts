@@ -14,8 +14,16 @@ export class JWTConfigService {
     return this.configService.get<string>('jwt.secret');
   }
 
+  get refreshSecret(): string {
+    return this.configService.get<string>('jwt.refreshSecret');
+  }
+
   get validity(): string {
     return this.configService.get<string>('jwt.validity');
+  }
+
+  get refreshValidity(): string {
+    return this.configService.get<string>('jwt.refreshValidity');
   }
 
   get disableDupCheck(): string {

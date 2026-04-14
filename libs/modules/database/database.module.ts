@@ -4,6 +4,13 @@ import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DatabaseService } from './database.service';
+import { Notification } from './entities/notification.entity';
+import { OTP } from './entities/otp.entity';
+import { Transaction } from './entities/transaction.entity';
+import { UserDevice } from './entities/user-devices.entity';
+import { User } from './entities/user.entity';
+import { Wallet } from './entities/wallet.entity';
+import { NotificationPreference } from './entities/notification-preference.entity';
 
 @Global()
 @Module({
@@ -21,15 +28,18 @@ import { DatabaseService } from './database.service';
     // Postgres connection
     TypeOrmModule.forRootAsync({
       imports: [DatabaseConfigModule],
-      useFactory: async (config: DatabaseConfigService) => ({
-        ...config.postgres,
-        type: 'postgres' as const,
-        entities: [__dirname + '/entities/*.{ts,js}'],
-        migrationsRun: config.postgres.migrationsRun,
-        migrationsTableName: config.postgres.migrationsTableName,
-        migrations: [__dirname + '/migrations/*.{ts,js}'],
-        synchronize: process.env.NODE_ENV === 'development', // Enable for development
-      }),
+      useFactory: async (config: DatabaseConfigService) => {
+        console.log('Postgres Config:', config.postgres); // Debug log to check config values
+        return {
+          ...config.postgres,
+          type: 'postgres' as const,
+          entities: [User, OTP, Wallet, Transaction, UserDevice, Notification, NotificationPreference, ],
+          migrationsRun: config.postgres.migrationsRun,
+          migrationsTableName: config.postgres.migrationsTableName,
+          migrations: [__dirname + '/migrations/*.{ts,js}'],
+          synchronize: process.env.NODE_ENV === 'development', // Enable for development
+        };
+      },
       inject: [DatabaseConfigService],
     }),
   ],

@@ -1,5 +1,6 @@
 import { RedisClientConfigModule, RedisClientConfigService } from '@configuration/redis-client';
 import { RegisterQueueAsyncOptions } from '@nestjs/bullmq';
+
 export const NOTIFICATION_QUEUE = 'be_notification_queue';
 
 export const NOTIFICATION_QUEUE_CONFIG: RegisterQueueAsyncOptions = {

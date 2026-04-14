@@ -1,15 +1,15 @@
+import { AppConfigService } from '@configuration/app';
+import { RedisClientConfigService } from '@configuration/redis-client';
+import { AppLogger, buildStartupLogger } from '@logger';
+import { MonitoringService } from '@monitoring';
 import { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { CatchAll } from '@shared/decorators/catch.decorator';
 import { IBootstrapOptions } from './bootstrap.interface';
 import { FRAMEWORK_TYPE } from './constants';
 import { FrameworkEnum } from './framework.enum';
-import { CatchAll } from '@shared/decorators/catch.decorator';
-import { AppLogger, buildStartupLogger } from '@logger';
-import { AppConfigService } from '@configuration/app';
-import { MonitoringService } from '@monitoring';
-import { RedisClientConfigService } from '@configuration/redis-client';
 
 export class PlatformBootstrap {
   @CatchAll((err) => {

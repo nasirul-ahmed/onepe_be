@@ -1,5 +1,4 @@
 import { HttpStatus } from '@nestjs/common';
-
 import { BaseRichError, BaseRichErrorOptions } from '../rich-error.base';
 
 export class ClientError extends BaseRichError {

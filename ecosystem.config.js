@@ -1,21 +1,21 @@
 module.exports = {
   apps: [
     {
-      name: 'api-gateway',
+      name: 'api',
       script: 'node',
-      args: 'api-gateway/main.js',
+      args: 'api/main.js',
       exec_mode: 'fork',
       env: {
-        SERVICE: 'api-gateway',
+        SERVICE: 'api',
       },
     },
     {
-      name: 'user-service',
+      name: 'notification',
       script: 'node',
-      args: 'user-service/main.js',
+      args: 'notification/main.js',
       exec_mode: 'fork',
       env: {
-        SERVICE: 'user-service',
+        SERVICE: 'notification',
       },
     },
   ],

@@ -1,24 +1,25 @@
+import { OTP } from '@modules/database/entities/otp.entity';
+import { OtpType } from '@shared/enums/otp-type.enum';
 import { DataSource } from 'typeorm';
-import { OTP } from '../../database/entities/otp.entity';
 
 export const OTPRepository = (dataSource: DataSource) =>
   dataSource.getRepository(OTP).extend({
-    async findValidOTP(identifier: string, code: string, purpose: string): Promise<OTP | null> {
+    async findValidOTP(identifier: string, code: string, type: OtpType): Promise<OTP | null> {
       return this.createQueryBuilder('otp')
         .where('otp.identifier = :identifier', { identifier })
         .andWhere('otp.code = :code', { code })
-        .andWhere('otp.purpose = :purpose', { purpose })
+        .andWhere('otp.type = :type', { type })
         .andWhere('otp.used = :used', { used: false })
         .andWhere('otp.expiresAt > :now', { now: new Date() })
         .getOne();
     },
 
-    async invalidateAllOTPs(identifier: string, purpose: string): Promise<void> {
+    async invalidateAllOTPs(identifier: string, type: OtpType): Promise<void> {
       await this.createQueryBuilder()
         .update(OTP)
         .set({ used: true })
         .where('identifier = :identifier', { identifier })
-        .andWhere('purpose = :purpose', { purpose })
+        .andWhere('type = :type', { type })
         .andWhere('used = :used', { used: false })
         .execute();
     },

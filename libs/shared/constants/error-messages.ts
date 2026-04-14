@@ -28,6 +28,7 @@ export const ErrorMessages: Record<number, string> = {
   [ErrorCodes.INVALID_CREDENTIALS]: 'Invalid login credentials',
   [ErrorCodes.OTP_EXPIRED]: 'OTP has expired',
   [ErrorCodes.OTP_INVALID]: 'Invalid OTP provided',
+  [ErrorCodes.TOO_MANY_OTP_ATTEMPTS]: 'Too many OTP request attempts. Please wait for few minutes before trying again.',
 
   // Banner error messages
   [ErrorCodes.BANNER_NOT_FOUND]: 'Banner not found',
@@ -60,6 +61,7 @@ export const ErrorMessages: Record<number, string> = {
   [ErrorCodes.FIREBASE_CREDENTIALS_INVALID]: 'Invalid Firebase credentials',
   [ErrorCodes.FIREBASE_SERVICE_UNAVAILABLE]: 'Firebase service is temporarily unavailable',
   [ErrorCodes.FIREBASE_QUOTA_EXCEEDED]: 'Firebase quota exceeded',
+  [ErrorCodes.DEVICE_NOT_FOUND]: 'DEVICE_NOT_FOUND',
 
   // Recharge Plans  error messages
   [ErrorCodes.PLAN_NOT_FOUND]: 'Plan not found',

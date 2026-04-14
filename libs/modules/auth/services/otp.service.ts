@@ -1,75 +1,151 @@
+import { CacheService } from '@modules/cache/cache.service';
 import { MonitoringService } from '@monitoring';
 import { Inject, Injectable } from '@nestjs/common';
-import { MoreThan } from 'typeorm';
-import { OTP } from '../../database/entities/otp.entity';
+import { ErrorCodes } from '@shared/constants';
+import { OtpType } from '@shared/enums/otp-type.enum';
+import { ServerError } from '@shared/errors/server/server.error';
 import { OTP_REPOSITORY_PROVIDER, OTPRepositoryType } from '../repositories/otp.repository';
+import { ClientError } from '@shared/errors/client/client.error';
+
+const OTP_LENGTH = 6;
 
 @Injectable()
 export class OTPService {
   constructor(
     private monitor: MonitoringService,
+    private cacheService: CacheService,
     @Inject(OTP_REPOSITORY_PROVIDER) private readonly otpRepository: OTPRepositoryType,
   ) {}
 
-  generateOTP(length: number = 6): string {
-    const digits = '0123456789';
-    let otp = '';
-    for (let i = 0; i < length; i++) {
-      otp += digits[Math.floor(Math.random() * 10)];
-    }
+  async generateOTP(identifier: string, type: OtpType, userId?: string): Promise<string> {
+    // await this.checkRateLimit(identifier, type);
+
+    const otp = this.generateNumericOtp();
+
+    const expiresIn = this.getExpiryTime(type);
+    const expiresAt = new Date(Date.now() + expiresIn * 1000);
+
+    const otpEntity = this.otpRepository.create({
+      identifier,
+      code: otp,
+      type,
+      expiresAt,
+    });
+
+    await this.otpRepository.save(otpEntity);
+
+    await this.cacheService.setCache({
+      key: `otp_rate_${identifier}_${type}`,
+      data: Date.now(),
+      expire: expiresIn,
+    });
+
+    this.monitor.info('Generated OTP', { context: OTPService.name, data: { identifier, type, userId } });
+
     return otp;
   }
 
-  async createOTP(identifier: string, purpose: string, expiresInMinutes: number = 10): Promise<string> {
-    // Invalidate any existing OTPs for this identifier and purpose
-    await this.otpRepository.invalidateAllOTPs(identifier, purpose);
-
-    // Generate new OTP
-    const code = this.generateOTP();
-    const expiresAt = new Date();
-    expiresAt.setMinutes(expiresAt.getMinutes() + expiresInMinutes);
-
-    const otp = this.otpRepository.create({
-      identifier,
-      code,
-      expiresAt,
-      purpose,
+  async verifyOTP(identifier: string, code: string, type: OtpType): Promise<boolean> {
+    const otpRecord = await this.otpRepository.findOne({
+      where: {
+        identifier,
+        type,
+        used: false,
+      },
+      order: { createdAt: 'DESC' },
     });
 
-    this.monitor.info('OTP created', { data: otp });
-
-    await this.otpRepository.save(otp);
-
-    // TODO: In a real application, you would send this via SMS or email
-    this.monitor.info('OTP generated for delivery', {
-      data: { identifier, purpose, expiresAt: expiresAt.toISOString() },
-    });
-
-    return code;
-  }
-
-  async verifyOTP(identifier: string, code: string, purpose: string): Promise<boolean> {
-    const otp = await this.otpRepository.findValidOTP(identifier, code, purpose);
-
-    if (!otp) {
-      return false;
+    if (!otpRecord) {
+      throw new ServerError({
+        context: 'Invalid OTP',
+        code: ErrorCodes.OTP_INVALID,
+      });
     }
 
-    // Mark OTP as used
-    otp.used = true;
-    await this.otpRepository.save(otp);
+    if (otpRecord.isExpired()) {
+      throw new ServerError({
+        context: 'Invalid OTP',
+        code: ErrorCodes.OTP_EXPIRED,
+      });
+    }
+
+    otpRecord.attempts = (otpRecord.attempts || 0) + 1;
+
+    if (otpRecord.attempts > 5) {
+      otpRecord.used = true;
+      await this.otpRepository.save(otpRecord);
+      throw new ServerError({
+        context: 'Too many OTP attempts. Please request a new OTP.',
+        code: ErrorCodes.TOO_MANY_OTP_ATTEMPTS,
+      });
+    }
+
+    // now verify code
+    if (otpRecord.code !== code) {
+      await this.otpRepository.save(otpRecord);
+      throw new ServerError({
+        context: 'Invalid OTP',
+        code: ErrorCodes.OTP_INVALID,
+      });
+    }
+
+    otpRecord.used = true;
+    await this.otpRepository.save(otpRecord);
+
+    this.monitor.info('Verified OTP', { context: OTPService.name, data: { identifier, type } });
 
     return true;
   }
 
-  async getValidOTP(identifier: string, purpose: string): Promise<OTP | null> {
-    return this.otpRepository.findOne({
+  private generateNumericOtp(length: number = OTP_LENGTH): string {
+    let otp = '';
+    for (let i = 0; i < length; i++) {
+      otp += Math.floor(Math.random() * 10).toString();
+    }
+
+    return otp;
+  }
+
+  private async checkRateLimit(identifier: string, type: OtpType): Promise<void> {
+    const lastOtp = await this.cacheService.getCache<number>(`otp_rate_${identifier}_${type}`);
+
+    if (lastOtp) {
+      const timeSinceLastOtp = Date.now() - lastOtp;
+      if (timeSinceLastOtp < 60000) {
+        // 1 minute
+        throw new ClientError({
+          context: 'Please wait before requesting another OTP',
+          code: ErrorCodes.TOO_MANY_OTP_ATTEMPTS,
+        });
+      }
+    }
+
+    // Check daily limit
+    const today = new Date().toISOString().split('T')[0];
+    const dailyCount = await this.otpRepository.count({
       where: {
         identifier,
-        purpose,
-        used: false,
-        expiresAt: MoreThan(new Date()),
+        type,
+        createdAt: new Date(today),
       },
     });
+
+    if (dailyCount >= 10) {
+      throw new ClientError({
+        context: 'Daily OTP limit exceeded',
+        code: ErrorCodes.TOO_MANY_OTP_ATTEMPTS,
+      });
+    }
+  }
+
+  private getExpiryTime(type: OtpType): number {
+    switch (type) {
+      case OtpType.LOGIN:
+        return 300; // 5 minutes
+      case OtpType.PASSWORD_RESET:
+        return 600; // 10 minutes
+      default:
+        return 300; // 5 minutes
+    }
   }
 }

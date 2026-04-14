@@ -1,7 +1,7 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { IToken } from '@shared/interfaces/IToken';
-import { sign, TokenExpiredError, verify } from 'jsonwebtoken';
 import { JWTConfigService } from '@configuration/jwt';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { AuthUser } from '@shared/interfaces/AuthUser';
+import { sign, TokenExpiredError, verify } from 'jsonwebtoken';
 
 @Injectable()
 export class JWTService {
@@ -11,15 +11,11 @@ export class JWTService {
     return sign(data, this.jwtConfigService.secret, { expiresIn });
   }
 
-  public generateRefreshToken(data: IToken, expiresIn: any = this.jwtConfigService.validity): string {
-    return sign(data, this.jwtConfigService.secret, { expiresIn });
+  public generateRefreshToken(data: AuthUser, expiresIn: any = this.jwtConfigService.validity): string {
+    return sign(data, this.jwtConfigService.refreshSecret, { expiresIn });
   }
 
-  public generateAdminToken(data: IToken, expiresIn: any = this.jwtConfigService.validity): string {
-    return sign(data, this.jwtConfigService.secret, { expiresIn });
-  }
-
-  public async verifyJwt(token: string, secret?: string): Promise<any> {
+  public async verifyJwt(token: string, secret?: string): Promise<AuthUser> {
     return new Promise<any>((resolve, reject) => {
       verify(token, secret ?? this.jwtConfigService.secret, async (err, decoded) => {
         if (err) {
@@ -30,16 +26,12 @@ export class JWTService {
           }
         }
 
-        resolve(decoded as any);
+        resolve(decoded as AuthUser);
       });
     });
   }
 
-  public async verifyRefreshToken(token: string): Promise<IToken> {
-    return this.verifyJwt(token, this.jwtConfigService.secret);
-  }
-
-  public async verifyAdminToken(token: string): Promise<IToken> {
-    return this.verifyJwt(token, this.jwtConfigService.secret);
+  public async verifyRefreshToken(token: string): Promise<AuthUser> {
+    return this.verifyJwt(token, this.jwtConfigService.refreshSecret);
   }
 }

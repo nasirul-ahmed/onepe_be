@@ -12,7 +12,7 @@ import { JWTConfigService } from './configuration.service';
   imports: [
     ConfigModule.forRoot({
       load: [configuration],
-      envFilePath: ['.env'],
+      envFilePath: [`.env.${process.env.SERVICE}.local`],
     }),
   ],
   providers: [ConfigService, JWTConfigService],

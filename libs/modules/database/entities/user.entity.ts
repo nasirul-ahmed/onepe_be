@@ -1,7 +1,4 @@
-import { NotificationPreference } from '@modules/database/entities/notification-preference.entity';
-import { Notification } from '@modules/database/entities/notification.entity';
 import { Wallet } from '@modules/database/entities/wallet.entity';
-import { Transaction } from '@modules/database/entities/transaction.entity';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
 import * as bcrypt from 'bcrypt';
@@ -18,6 +15,10 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { NotificationPreference } from './notification-preference.entity';
+import { Notification } from './notification.entity';
+import { Transaction } from './transaction.entity';
+import { UserDevice } from './user-devices.entity';
 
 @Entity('users')
 export class User {
@@ -63,24 +64,6 @@ export class User {
   })
   authMethod: AuthMethod;
 
-  @Column({ default: false })
-  emailVerified: boolean;
-
-  @Column({ default: false })
-  phoneVerified: boolean;
-
-  @Column({ nullable: true })
-  emailVerificationToken: string;
-
-  @Column({ nullable: true })
-  phoneVerificationToken: string;
-
-  @Column({ nullable: true })
-  passwordResetToken: string;
-
-  @Column({ nullable: true })
-  passwordResetExpires: Date;
-
   @Column({ nullable: true })
   lastLogin: Date;
 
@@ -96,40 +79,19 @@ export class User {
   @OneToOne(() => Wallet, (wallet) => wallet.user)
   wallet: Wallet;
 
-  @OneToMany(() => Transaction, (txn) => txn.wallet)
+  @OneToMany(() => Transaction, (transaction) => transaction.user)
   transactions: Transaction[];
 
-  // Virtual property for full name
   get fullName(): string {
     return `${this.firstName} ${this.lastName}`;
   }
 
-  @BeforeInsert()
-  @BeforeUpdate()
-  async hashPassword() {
-    if (this.password) {
-      this.password = await bcrypt.hash(this.password, 10);
-    }
-  }
-
-  @OneToMany(() => Notification, (notification) => notification.user)
+  @OneToMany(() => Notification, (notification) => notification.user, { cascade: true })
   notifications: Notification[];
 
   @OneToMany(() => NotificationPreference, (preference) => preference.user)
   notificationPreferences: NotificationPreference[];
 
-  // Push notification token for mobile devices
-  @Column({ nullable: true })
-  pushToken: string;
-
-  @Column({ type: 'json', nullable: true })
-  deviceInfo: {
-    os: string;
-    browser: string;
-    deviceType: string;
-  };
-
-  // Notification preferences
   @Column({ type: 'json', nullable: true })
   notificationSettings: {
     emailNotifications: boolean;
@@ -141,7 +103,15 @@ export class User {
     promotionalAlerts: boolean;
   };
 
-  // Method to check if user can receive notifications
+  @OneToMany(() => UserDevice, (device) => device.user, { cascade: true })
+  devices: UserDevice[];
+
+  @Column({ default: 0 })
+  tokenVersion: number;
+
+  @Column({ nullable: true })
+  refreshToken: string;
+
   canReceiveNotification(channel: NotificationChannel, category: NotificationCategory): boolean {
     if (!this.notificationSettings) return true;
 
@@ -151,55 +121,40 @@ export class User {
     return channelEnabled !== false && categoryEnabled !== false;
   }
 
-  // Method to update device information
-  updateDeviceInfo(os: string, browser: string, deviceType: string) {
-    this.deviceInfo = {
-      os,
-      browser,
-      deviceType,
-    };
+  addDevice(deviceData: Partial<UserDevice>): UserDevice {
+    const device = new UserDevice();
+    Object.assign(device, {
+      ...deviceData,
+      user: this,
+      lastActiveAt: new Date(),
+      isActive: true,
+    });
+
+    if (!this.devices) {
+      this.devices = [];
+    }
+
+    this.devices.push(device);
+    return device;
   }
 
-  // Method to update push token
-  updatePushToken(token: string) {
-    this.pushToken = token;
+  async invalidateDevice(deviceToken: string) {
+    const device = this.devices?.find((d) => d.deviceToken === deviceToken);
+    if (device) {
+      device.isActive = false;
+      device.invalidatedAt = new Date();
+    }
   }
 
-  // Method to update notification settings
-  updateNotificationSettings(settings: Partial<typeof this.notificationSettings>) {
-    this.notificationSettings = {
-      ...this.notificationSettings,
-      ...settings,
-    };
+  getActiveDevices(): UserDevice[] {
+    return this.devices?.filter((d) => d.isActive) || [];
   }
 
-  // invitations
-  // @OneToOne('UserReferralStats', 'user')
-  // referralStats: any;
-
-  @Column({ unique: true, nullable: true })
-  referralCode: string;
-
-  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
-  totalReferralEarnings: number;
-
-  @Column({ default: 0 })
-  referralCount: number;
-
-  @Column({ nullable: true })
-  referralCodeGeneratedAt: Date;
-
-  // @OneToMany('Invitation', 'inviter')
-  // sentInvitations: any[];
-
-  // @OneToMany('Invitation', 'invitedUser')
-  // receivedInvitations: any[];
-
-  // Add this method to generate referral code
-  generateReferralCode(): void {
-    const base = this.email?.split('@')[0] || this.phone?.slice(-4) || 'USER';
-    const random = Math.random().toString(36).substr(2, 4).toUpperCase();
-    this.referralCode = `${base}${random}`.toUpperCase().substr(0, 10);
-    this.referralCodeGeneratedAt = new Date();
+  @BeforeInsert()
+  @BeforeUpdate()
+  async hashPassword() {
+    if (this.password) {
+      this.password = await bcrypt.hash(this.password, 10);
+    }
   }
 }

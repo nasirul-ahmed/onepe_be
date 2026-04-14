@@ -1,48 +1,61 @@
 import { Injectable } from '@nestjs/common';
-// import { FilterQuery, Model } from 'mongoose';
+import { FindManyOptions, Repository } from 'typeorm';
+
+export enum SortDir {
+  ASC = 'ASC',
+  DESC = 'DESC',
+}
+
+export type SortOffsetLimitArgs = {
+  limit: number;
+  pageNo: number;
+  sortKey?: string;
+  sortDir?: SortDir;
+  skipPagination?: boolean;
+};
+
+export type Paginated<T> = {
+  items: T[];
+  totalItems: number;
+  totalPages: number;
+  morePages: boolean;
+};
 
 @Injectable()
 export class DatabaseService {
   constructor() {}
 
-//   public async getPaginatedData<TSchema>(
-//     model: Model<TSchema>,
-//     sortOffsetLimit: SortOffsetLimitArgs,
-//     filter: FilterQuery<TSchema> = {},
-//   ): Promise<Paginated<TSchema>> {
-//     const { limit, pageNo, sortDir, sortKey, skipPagination } = sortOffsetLimit;
-//     let { skip } = sortOffsetLimit;
+  async getPaginatedData<TEntity>(
+    repo: Repository<TEntity>,
+    sortOffsetLimit: SortOffsetLimitArgs,
+    where: FindManyOptions<TEntity>['where'] = {},
+  ): Promise<Paginated<TEntity>> {
+    const { limit, pageNo, sortDir, sortKey, skipPagination } = sortOffsetLimit;
 
-//     if (!skipPagination) {
-//       skip = limit * (pageNo - 1);
-//     }
+    const skip = skipPagination ? 0 : limit * (pageNo - 1);
 
-//     const mainQuery = model.find(filter);
-//     if (!skipPagination) {
-//       mainQuery.skip(skip).limit(limit);
-//     }
+    const findOptions: FindManyOptions<TEntity> = {
+      where,
+      take: skipPagination ? undefined : limit,
+      skip: skipPagination ? undefined : skip,
+    };
 
-//     if (sortKey) {
-//       if (sortDir === SortDir.ASC) {
-//         mainQuery.sort(sortKey);
-//       } else if (sortDir === SortDir.DESC) {
-//         mainQuery.sort('-' + sortKey);
-//       }
-//     }
+    if (sortKey) {
+      findOptions.order = {
+        [sortKey]: sortDir ?? SortDir.DESC,
+      } as any;
+    }
 
-//     const [data, totalItems] = await Promise.all([mainQuery, model.countDocuments(filter)]);
+    const [items, totalItems] = await repo.findAndCount(findOptions);
 
-//     const totalPages = skipPagination ? 1 : Math.ceil(totalItems / limit);
+    const totalPages = skipPagination ? 1 : Math.ceil(totalItems / limit);
+    const morePages = !skipPagination && pageNo < totalPages;
 
-//     const morePages = !skipPagination && totalPages > pageNo;
-
-//     const finalData: Paginated<TSchema> = {
-//       items: data,
-//       totalItems: skipPagination ? data.length : totalItems,
-//       totalPages,
-//       morePages,
-//     };
-
-//     return finalData;
-//   }
+    return {
+      items,
+      totalItems: skipPagination ? items.length : totalItems,
+      totalPages,
+      morePages,
+    };
+  }
 }

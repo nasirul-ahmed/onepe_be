@@ -1,3 +1,4 @@
+import { OtpType } from '@shared/enums/otp-type.enum';
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
 @Entity('otps')
@@ -12,14 +13,21 @@ export class OTP {
   @Column()
   code: string;
 
+  @Column({
+    type: 'enum',
+    enum: OtpType,
+    default: OtpType.LOGIN,
+  })
+  type: OtpType;
+
   @Column()
   expiresAt: Date;
 
   @Column({ default: false })
   used: boolean;
-
-  @Column({ default: 'login' })
-  purpose: string; // login, verification, password_reset
+  
+  @Column({ nullable: true })
+  attempts: number;
 
   @CreateDateColumn()
   createdAt: Date;

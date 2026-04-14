@@ -7,8 +7,8 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
-    "start": "concurrently \"SERVICE=auth-service nest start auth-service\" \"SERVICE=api-gateway nest start api-gateway\"",
-    "start:dev": "concurrently \"SERVICE=auth-service nest start auth-service --watch\" \"SERVICE=api-gateway nest start api-gateway --watch\"",
+    "start": "concurrently \"cross-env SERVICE=notification nest start notification\" \"cross-env SERVICE=api nest start api\"",
+    "start:dev": "concurrently \"cross-env SERVICE=notification nest start notification --watch\" \"cross-env SERVICE=api nest start api --watch\"",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
@@ -22,12 +22,9 @@
     "migration:generate": "yarn typeorm migration:generate libs/modules/database/migrations/Init -d libs/modules/database/data-source.ts",
     "migration:run": "yarn typeorm migration:run -d libs/modules/database/data-source.ts",
     "migration:revert": "yarn typeorm migration:revert -d libs/modules/database/data-source.ts",
+    "start:api": "SERVICE=api nest start api",
     "start:commander": "SERVICE=commander nest start commander",
-    "start:api-gateway": "SERVICE=api-gateway nest start api-gateway",
-    "start:notification-service": "SERVICE=notification-service nest start notification-service",
-    "start:payment-service": "SERVICE=payment-service nest start payment-service",
-    "start:recharge-service": "SERVICE=recharge-service nest start recharge-service",
-    "start:user-service": "SERVICE=user-service nest start user-service"
+    "start:notification": "SERVICE=notification nest start notification"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.879.0",
@@ -93,6 +90,7 @@
     "@types/ua-parser-js": "0.7.39",
     "@typescript-eslint/eslint-plugin": "^8.0.0",
     "@typescript-eslint/parser": "^8.0.0",
+    "cross-env": "^10.1.0",
     "env-var": "^7.5.0",
     "eslint": "^8.42.0",
     "eslint-config-prettier": "^9.0.0",

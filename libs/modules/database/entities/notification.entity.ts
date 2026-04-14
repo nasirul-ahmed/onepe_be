@@ -1,6 +1,15 @@
 import { User } from '@modules/database/entities/user.entity';
 import { NotificationCategory, NotificationChannel, NotificationStatus } from '@shared/enums/notification.enum';
-import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 
 @Entity('notifications')
 @Index(['userId', 'status'])
@@ -15,6 +24,7 @@ export class Notification {
   user: User;
 
   @Column()
+  @Index()
   userId: string;
 
   @Column({
@@ -49,10 +59,23 @@ export class Notification {
   metadata: any;
 
   @Column({ nullable: true })
-  externalId: string; // For tracking with external services
+  externalId: string;
 
   @Column({ nullable: true })
   errorMessage: string;
+
+
+  @Column({ type: 'simple-array', nullable: true })
+  targetedDeviceIds: string[];
+
+  // Statistics for multi-device delivery
+  @Column({ type: 'json', nullable: true })
+  deliveryStats: {
+    totalTargeted: number;
+    successful: number;
+    failed: number;
+    pending?: number;
+  };
 
   @CreateDateColumn()
   createdAt: Date;

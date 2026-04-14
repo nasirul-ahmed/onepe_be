@@ -2,15 +2,14 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
 import { Repository } from 'typeorm';
-import { WalletService } from '../wallet/wallet.service';
 import { User } from '../database/entities/user.entity';
+import { WalletService } from '../wallet/wallet.service';
 
 @Injectable()
 export class UsersService {
   constructor(
-    @InjectRepository(User)
-    private usersRepository: Repository<User>,
     private walletService: WalletService,
+    @InjectRepository(User) private usersRepository: Repository<User>,
   ) {}
 
   async createWithPhone(phone: string): Promise<User> {
@@ -43,9 +42,9 @@ export class UsersService {
     });
   }
 
-  async updatePhoneVerification(userId: string, verified: boolean): Promise<void> {
+  async updatePhoneVerification(userId: string, status: UserStatus): Promise<void> {
     await this.usersRepository.update(userId, {
-      phoneVerified: verified,
+      status: status,
     });
   }
 

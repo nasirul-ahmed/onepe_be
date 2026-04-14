@@ -1,6 +1,6 @@
 import { Request } from 'express';
-import { IToken } from './IToken';
+import { AuthUser } from './AuthUser';
 
 export interface AuthenticatedRequest extends Request {
-  authUser?: IToken;
+  authUser?: AuthUser
 }

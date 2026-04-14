@@ -11,6 +11,7 @@ export enum NotificationStatus {
   DELIVERED = 'delivered',
   FAILED = 'failed',
   READ = 'read',
+  PARTIALLY_SENT = 'partially_sent',
 }
 
 export enum NotificationCategory {
