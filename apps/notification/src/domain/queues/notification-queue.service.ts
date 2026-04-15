@@ -1,33 +1,31 @@
-import { MonitoringService } from '@modules/monitoring';
+import { MonitoringService } from '@monitoring';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { NOTIFICATION_QUEUE } from '@shared/constants/queue';
-import { NotificationJobName, NotificationJobType } from '@shared/enums/notification-queue.enum';
+import { NotificationJobType } from '@shared/enums/notification-queue.enum';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { Queue } from 'bullmq';
-import { NotificationJob } from '../interfaces/notification.interface';
+import { BulkNotificationJob, SingleNotificationJob } from '../interfaces/notification.interface';
+
+export type NotificationJob = SingleNotificationJob | BulkNotificationJob;
 
 @Injectable()
 export class NotificationQueueService {
   constructor(
     private monitor: MonitoringService,
-    @InjectQueue(NOTIFICATION_QUEUE) private readonly notificationQueue: Queue<NotificationJob>,
+    @InjectQueue(NOTIFICATION_QUEUE) private readonly notificationQueue: Queue,
   ) {}
 
-  async queueSingleNotification(payload: NotificationPayload, priority = 0) {
+  async queueSingleNotification(payload: NotificationPayload) {
     const job = await this.notificationQueue.add(
-      NotificationJobName.SINGLE_NOTIFICATION,
+      'single-notification',
       {
         type: NotificationJobType.SINGLE,
         payload,
-      },
+      } as SingleNotificationJob,
       {
-        priority,
         attempts: 3,
-        backoff: {
-          type: 'exponential',
-          delay: 5000,
-        },
+        backoff: { type: 'exponential', delay: 5000 },
       },
     );
 
@@ -37,26 +35,20 @@ export class NotificationQueueService {
 
   async queueBulkNotification(
     userIds: string[],
-    basePayload: Omit<NotificationPayload, 'userId'>,
-    options: { batchSize?: number; priority?: number } = {},
+    payload: Omit<NotificationPayload, 'userId'>,
+    batchSize = 100,
   ) {
-    const { batchSize = 100, priority = 0 } = options;
-
     const job = await this.notificationQueue.add(
-      NotificationJobName.BULK_NOTIFICATION,
+      'bulk-notification',
       {
         type: NotificationJobType.BULK,
         userIds,
-        basePayload,
+        basePayload: payload,
         batchSize,
-      },
+      } as BulkNotificationJob,
       {
-        priority,
-        attempts: 2,
-        backoff: {
-          type: 'exponential',
-          delay: 10000,
-        },
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
       },
     );
 
@@ -64,55 +56,22 @@ export class NotificationQueueService {
     return job;
   }
 
-  async queueBroadcastNotification(basePayload: Omit<NotificationPayload, 'userId'>, priority = 0) {
-    const job = await this.notificationQueue.add(
-      NotificationJobName.BROADCAST_NOTIFICATION,
-      {
-        type: NotificationJobType.BROADCAST,
-        basePayload,
-      },
-      {
-        priority,
-        attempts: 2,
-        backoff: {
-          type: 'exponential',
-          delay: 15000,
-        },
-      },
-    );
-
-    this.monitor.info(`Queued broadcast notification job ${job.id}`);
-    return job;
-  }
-
   async getQueueStats() {
     const [waiting, active, completed, failed] = await Promise.all([
-      this.notificationQueue.getWaiting(),
-      this.notificationQueue.getActive(),
-      this.notificationQueue.getCompleted(),
-      this.notificationQueue.getFailed(),
+      this.notificationQueue.getWaitingCount(),
+      this.notificationQueue.getActiveCount(),
+      this.notificationQueue.getCompletedCount(),
+      this.notificationQueue.getFailedCount(),
     ]);
 
-    return {
-      waiting: waiting.length,
-      active: active.length,
-      completed: completed.length,
-      failed: failed.length,
-      total: waiting.length + active.length + completed.length + failed.length,
-    };
+    return { waiting, active, completed, failed };
   }
 
   async pauseQueue() {
     await this.notificationQueue.pause();
-    this.monitor.info('Notification queue paused');
   }
 
   async resumeQueue() {
     await this.notificationQueue.resume();
-    this.monitor.info('Notification queue resumed');
-  }
-
-  async getJob(jobId: string) {
-    return this.notificationQueue.getJob(jobId);
   }
 }

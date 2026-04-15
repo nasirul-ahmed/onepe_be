@@ -10,9 +10,9 @@ import { NotificationStatus } from '@shared/enums/notification.enum';
 import { ClientError } from '@shared/errors/client/client.error';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import * as admin from 'firebase-admin';
-import { Message } from 'firebase-admin/lib/messaging/messaging-api';
+import { messaging } from 'firebase-admin';
 import { Repository } from 'typeorm';
-import { NotificationChannelInterface } from '../../interfaces/notification.interface';
+import { NotificationChannelInterface } from '../interfaces/notification.interface';
 
 export type TopicMessageResponse = admin.messaging.MessagingTopicManagementResponse;
 
@@ -31,6 +31,9 @@ export class PushService implements NotificationChannelInterface {
 
   private initializeFirebase() {
     try {
+      this.monitor.debug(
+        'Initializing Firebase, status: ' + (this.firebaseConfigService.enabled ? 'enabled' : 'disabled'),
+      );
       if (!this.firebaseConfigService.enabled) {
         this.monitor.warn('Firebase is disabled. Push notifications will be simulated.');
         return;
@@ -39,7 +42,6 @@ export class PushService implements NotificationChannelInterface {
       const validation = this.firebaseConfigService.validateConfiguration();
       if (!validation.isValid) {
         this.monitor.warn('Firebase configuration invalid:', { data: { errors: validation.errors } });
-        this.monitor.warn('Push notifications will be simulated.');
         return;
       }
 
@@ -98,7 +100,7 @@ export class PushService implements NotificationChannelInterface {
             this.monitor.info(`SIMULATED Push notification to ${device.deviceToken}: ${notification.title}`);
             successCount++;
           }
-        } catch (error) {
+        } catch (error: any) {
           this.monitor.error(`Failed to send to device ${device.id}: ${error.message}`);
 
           // Check if token is invalid and should be deactivated
@@ -125,7 +127,7 @@ export class PushService implements NotificationChannelInterface {
       }
 
       return successCount > 0;
-    } catch (error) {
+    } catch (error: any) {
       this.monitor.error(`Failed to send push notification: ${error.message}`, error.stack);
       notification.status = NotificationStatus.FAILED;
       notification.errorMessage = error.message;
@@ -133,7 +135,7 @@ export class PushService implements NotificationChannelInterface {
     }
   }
 
-  private buildMessage(token: string, notification: Notification): Message {
+  private buildMessage(token: string, notification: Notification): messaging.Message {
     return {
       token,
       notification: {

@@ -1,7 +1,7 @@
 import { UsersService } from '@modules/users/users.service';
 import { Controller, Get, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@shared/guards/auth.guard';
-import { Request } from 'express';
+import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 
 @Controller('user')
 export class UserController {
@@ -9,8 +9,8 @@ export class UserController {
 
   @UseGuards(AuthGuard)
   @Get('profile')
-  getProfile(@Req() req: Request) {
-    const user = req.user;
+  getProfile(@Req() req: AuthenticatedRequest) {
+    const user = req.authUser;
 
     console.log('UserController: getProfile called for user:', user);
     return {

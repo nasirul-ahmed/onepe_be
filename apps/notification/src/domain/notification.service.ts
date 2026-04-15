@@ -9,7 +9,9 @@ import { PaginatedResponseDto } from '@shared/dtos/pagination.dto';
 import { NotificationCategory, NotificationChannel, NotificationStatus } from '@shared/enums/notification.enum';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { In, Repository } from 'typeorm';
-import { PushService } from './channels/push/push.service';
+import { EmailService } from './channels/email.service';
+import { PushService } from './channels/push.service';
+import { SmsService } from './channels/sms.service';
 import { NotificationChannelInterface } from './interfaces/notification.interface';
 import { NotificationQueueService } from './queues/notification-queue.service';
 
@@ -20,6 +22,8 @@ export class NotificationService {
   constructor(
     private monitor: MonitoringService,
     private readonly pushService: PushService,
+    private readonly emailService: EmailService,
+    private readonly smsService: SmsService,
     private readonly eventEmitter: EventEmitter2,
     private readonly queueService: NotificationQueueService,
     @Inject(forwardRef(() => UsersService)) private readonly usersService: UsersService,
@@ -27,48 +31,16 @@ export class NotificationService {
     @InjectRepository(NotificationPreference) private readonly preferenceRepository: Repository<NotificationPreference>,
   ) {
     this.channels.set(NotificationChannel.PUSH, this.pushService);
+    this.channels.set(NotificationChannel.EMAIL, this.emailService);
+    this.channels.set(NotificationChannel.SMS, this.smsService);
   }
 
   async sendNotification(payload: NotificationPayload): Promise<Notification> {
-
-    console.log('Sending notification with payload:', payload);
-    // For single notifications, queue them for better performance
-    const job = await this.queueService.queueSingleNotification(payload);
-
-    // Create a pending notification record immediately for tracking
-    const notification = this.notificationRepository.create({
-      userId: payload.userId,
-      channel: payload.channel,
-      category: payload.category,
-      title: payload.title,
-      content: payload.content,
-      actionUrl: payload.actionUrl,
-      metadata: { ...payload.metadata, jobId: job.id },
-      status: NotificationStatus.PENDING,
-    });
-
-    return this.notificationRepository.save(notification);
-  }
-
-  /**
-   * Direct notification sending without queue (used by queue processor)
-   */
-  async sendNotificationDirect(payload: NotificationPayload): Promise<Notification> {
-    this.monitor.info(`Processing notification for user ${payload.userId} via channel ${payload.channel}`, {
-      data: payload,
-    });
     // Get user to check notification preferences
     const user = await this.usersService.findById(payload.userId);
-
     if (!user) {
       throw new Error(`User ${payload.userId} not found`);
     }
-
-    // Check if user has disabled this type of notification
-    // if (!user.canReceiveNotification(payload.channel, payload.category)) {
-    //   this.monitor.info(`User ${payload.userId} has disabled ${payload.channel} notifications for ${payload.category}`);
-    //   throw new BadRequestException(`Notification channel ${payload.channel} is disabled for user ${payload.userId}`);
-    // }
 
     // Check user preferences
     const preference = await this.preferenceRepository.findOne({
@@ -84,7 +56,7 @@ export class NotificationService {
     }
 
     // Create notification record
-    const notification: Notification = this.notificationRepository.create({
+    const notification = this.notificationRepository.create({
       userId: payload.userId,
       channel: payload.channel,
       category: payload.category,
@@ -96,58 +68,67 @@ export class NotificationService {
     });
 
     await this.notificationRepository.save(notification);
+    return this.sendViaChannel(notification);
+  }
 
+  /**
+   * Direct send without queuing (used by queue processor)
+   */
+  async sendNotificationDirect(payload: NotificationPayload): Promise<Notification> {
+    const notification = this.notificationRepository.create({
+      userId: payload.userId,
+      channel: payload.channel,
+      category: payload.category,
+      title: payload.title,
+      content: payload.content,
+      actionUrl: payload.actionUrl,
+      metadata: payload.metadata,
+      status: NotificationStatus.PENDING,
+    });
+
+    await this.notificationRepository.save(notification);
+    return this.sendViaChannel(notification);
+  }
+
+  private async sendViaChannel(notification: Notification): Promise<Notification> {
     try {
-      // Get channel implementation
-      const channel = this.channels.get(payload.channel);
+      const channel = this.channels.get(notification.channel);
       if (!channel) {
-        throw new BadRequestException(`Unsupported notification channel: ${payload.channel}`);
+        throw new BadRequestException(`Unsupported notification channel: ${notification.channel}`);
       }
 
-      // Validate payload
-      if (!channel.validatePayload(payload)) {
-        throw new BadRequestException(`Invalid payload for channel: ${payload.channel}`);
-      }
-
-      // Send notification
       const success = await channel.send(notification);
 
       if (success) {
         notification.status = NotificationStatus.SENT;
         notification.sentAt = new Date();
+        this.eventEmitter.emit('notification.sent', {
+          notificationId: notification.id,
+          channel: notification.channel,
+          userId: notification.userId,
+        });
       } else {
         notification.status = NotificationStatus.FAILED;
         notification.errorMessage = 'Failed to send notification';
-      }
-
-      await this.notificationRepository.save(notification);
-
-      // Emit event
-      if (success) {
-        this.eventEmitter.emit('notification.sent', {
-          notificationId: notification.id,
-          channel: payload.channel,
-          userId: payload.userId,
-        });
-      } else {
         this.eventEmitter.emit('notification.failed', {
           notificationId: notification.id,
-          channel: payload.channel,
-          userId: payload.userId,
+          channel: notification.channel,
+          userId: notification.userId,
           error: 'Failed to send notification',
         });
       }
 
+      await this.notificationRepository.save(notification);
       return notification;
-    } catch (error) {
+    } catch (error: any) {
       notification.status = NotificationStatus.FAILED;
       notification.errorMessage = error.message;
       await this.notificationRepository.save(notification);
 
       this.eventEmitter.emit('notification.failed', {
         notificationId: notification.id,
-        channel: payload.channel,
-        userId: payload.userId,
+        channel: notification.channel,
+        userId: notification.userId,
         error: error.message,
       });
 
@@ -155,102 +136,28 @@ export class NotificationService {
     }
   }
 
-  async sendBulkNotifications(payloads: NotificationPayload[]): Promise<Notification[]> {
-    // For small batches, process directly
-    if (payloads.length <= 50) {
-      const results: Notification[] = [];
-      for (const payload of payloads) {
-        try {
-          const notification = await this.sendNotification(payload);
-          results.push(notification);
-        } catch (error) {
-          this.monitor.error(`Failed to send notification: ${error.message}`, { error });
-        }
-      }
-      return results;
+  async sendToMultipleUsers(userIds: string[], payload: Omit<NotificationPayload, 'userId'>): Promise<{ queued: boolean; jobId?: string }> {
+    if (userIds.length === 0) {
+      return { queued: false };
     }
 
-    // For larger batches, use queue
-    const userIds = payloads.map((p) => p.userId);
-    if (payloads.length > 0) {
-      const basePayload = payloads[0];
-      await this.queueService.queueBulkNotification(userIds, {
-        channel: basePayload.channel,
-        category: basePayload.category,
-        title: basePayload.title,
-        content: basePayload.content,
-        actionUrl: basePayload.actionUrl,
-        metadata: basePayload.metadata,
-      });
-    }
-
-    // Return pending notification records
-    const notifications = payloads.map((payload) =>
-      this.notificationRepository.create({
-        userId: payload.userId,
-        channel: payload.channel,
-        category: payload.category,
-        title: payload.title,
-        content: payload.content,
-        actionUrl: payload.actionUrl,
-        metadata: payload.metadata,
-        status: NotificationStatus.PENDING,
-      }),
-    );
-
-    return this.notificationRepository.save(notifications);
-  }
-
-  async sendToMultipleUsers(userIds: string[], payload: Omit<NotificationPayload, 'userId'>): Promise<Notification[]> {
-    // For large user sets, use queue for better performance
+    // For large user sets, queue the job for background processing
     if (userIds.length > 50) {
-      await this.queueService.queueBulkNotification(userIds, payload, { batchSize: 100 });
-
-      // Return pending notification records
-      const notifications = userIds.map((userId) =>
-        this.notificationRepository.create({
-          userId,
-          channel: payload.channel,
-          category: payload.category,
-          title: payload.title,
-          content: payload.content,
-          actionUrl: payload.actionUrl,
-          metadata: payload.metadata,
-          status: NotificationStatus.PENDING,
-        }),
-      );
-
-      return this.notificationRepository.save(notifications);
+      const job = await this.queueService.queueBulkNotification(userIds, payload);
+      return { queued: true, jobId: job.id?.toString() };
     }
 
-    // For smaller sets, process directly
+    // For small sets, process directly
     const notifications: Notification[] = [];
     for (const userId of userIds) {
       try {
-        const userPayload: NotificationPayload = { ...payload, userId };
-        const notification = await this.sendNotification(userPayload);
+        const notification = await this.sendNotification({ ...payload, userId });
         notifications.push(notification);
-      } catch (error) {
+      } catch (error: any) {
         this.monitor.error(`Failed to send notification to user ${userId}: ${error.message}`);
       }
     }
-
-    return notifications;
-  }
-
-  /**
-   * Send broadcast notification to all active users (queued)
-   */
-  async sendBroadcastNotification(payload: Omit<NotificationPayload, 'userId'>): Promise<{ jobId: string }> {
-    const job = await this.queueService.queueBroadcastNotification(payload, 10); // High priority
-    return { jobId: job.id?.toString() || 'unknown' };
-  }
-
-  /**
-   * Get queue statistics
-   */
-  async getQueueStats() {
-    return this.queueService.getQueueStats();
+    return { queued: false };
   }
 
   async getUserNotifications(

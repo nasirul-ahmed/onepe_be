@@ -3,7 +3,6 @@ import { RedisClientConfigModule, RedisClientConfigService } from '@configuratio
 import { DatabaseModule } from '@modules/database/database.module';
 import { MonitoringModule } from '@monitoring';
 import { BullModule } from '@nestjs/bullmq';
-// import { CacheModule } from '@nestjs/cache-manager';
 import { CacheModule } from '@modules/cache/cache.module';
 import { Module } from '@nestjs/common';
 import { RedisModule } from '@onepe/redis';
@@ -24,7 +23,7 @@ import { NotificationModule } from '../domain/notification.module';
         return config.redis;
       },
     }),
-    // BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG),
+    BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG),
     NotificationModule,
   ],
   controllers: [HealthController],

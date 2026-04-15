@@ -3,21 +3,24 @@ import { JWTService } from '@modules/jwt/jwt.service';
 import { LocalCacheService } from '@modules/local-cache/localCache.service';
 import { MonitoringService } from '@monitoring';
 import { InjectQueue } from '@nestjs/bullmq';
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
 import { NOTIFICATION_QUEUE } from '@shared/constants';
 import { ErrorCodes } from '@shared/constants/error-codes';
+import { NotificationJobType } from '@shared/enums/notification-queue.enum';
+import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { OtpType } from '@shared/enums/otp-type.enum';
-import { AuthMethod, UserStatus } from '@shared/enums/user-enums';
+import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
+import { AuthUser } from '@shared/interfaces/AuthUser';
+import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import * as bcrypt from 'bcrypt';
 import { Queue } from 'bullmq';
 import { ASYNC_STORAGE, asyncLocalStorage } from 'core/async-storage';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
 import { OTPService } from './services/otp.service';
-import { InjectRepository } from '@nestjs/typeorm';
-import { AuthUser } from '@shared/interfaces/AuthUser';
 
 @Injectable()
 export class AuthService {
@@ -47,31 +50,21 @@ export class AuthService {
 
       const meta = asyncLocalStorage.getStore()?.get(ASYNC_STORAGE);
 
-      // console.log('Async Storage Meta:', meta);
-
-      // this.notificationQueue.add(NotificationJobName.SINGLE_NOTIFICATION, {
-      //   type: NotificationJobType.SINGLE,
-      //   payload: {
-      //     userId: user.id,
-      //     channel: NotificationChannel.PUSH,
-      //     category: NotificationCategory.SECURITY,
-      //     title: 'Login Alert',
-      //     content: `Your account was accessed using ${type === OtpType.LOGIN ? 'mobile login' : 'OTP verification'}. If this was not you, please secure your account immediately.`,
-      //     metadata: {
-      //       method: type === OtpType.LOGIN ? 'mobile_login' : 'otp_verification',
-      //       requestid: meta?.requestId,
-      //       // ...meta,
-      //     },
-      //   },
-      // });
-
-      // await NotificationQueueHelper.queueBulkNotification(this.notificationQueue, ["41e2cbd5-a209-4979-9f89-4b7c4fb0a02c", "a4f1570c-d836-4a60-bcd5-5031334a9a4a"], {
-      //   channel: NotificationChannel.PUSH,
-      //   category: NotificationCategory.SECURITY,
-      //   title: 'Login Successful',
-      //   content: 'You have successfully logged in to your account.',
-      //   metadata: { method: 'mobile_otp' },
-      // });
+      // Queue a security alert notification
+      await this.notificationQueue.add('single-notification', {
+        type: NotificationJobType.SINGLE,
+        payload: {
+          userId: user.id,
+          channel: NotificationChannel.PUSH,
+          category: NotificationCategory.SECURITY,
+          title: 'Login Alert',
+          content: `Your account was accessed using ${type === OtpType.LOGIN ? 'mobile login' : 'OTP verification'}. If this was not you, please secure your account immediately.`,
+          metadata: {
+            method: type === OtpType.LOGIN ? 'mobile_login' : 'otp_verification',
+            requestId: meta?.requestId,
+          },
+        } as NotificationPayload,
+      });
 
       this.monitor.info(`Notification queued for OTP request for user ${user.id} and phone ${phone}`);
 
@@ -116,6 +109,7 @@ export class AuthService {
       phone: user.phone,
       role: user.role,
       authMethod: AuthMethod.MOBILE,
+      isAdmin: user.role === UserRole.CMS,
     };
 
     const accessToken = this.jwtService.generateToken(payload);
@@ -135,7 +129,7 @@ export class AuthService {
     };
   }
 
-  async refreshTokens(oldRefreshToken: string) {
+  async refreshToken(oldRefreshToken: string) {
     try {
       const isBlacklisted = await this.isBlacklisted(oldRefreshToken);
       if (isBlacklisted) {
@@ -176,6 +170,7 @@ export class AuthService {
         role: user.role,
         authMethod: AuthMethod.MOBILE,
         tokenVersion: user.tokenVersion,
+        isAdmin: user.role === UserRole.CMS,
       };
 
       const newAccessToken = this.jwtService.generateToken(newPayload);

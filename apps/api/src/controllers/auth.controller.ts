@@ -70,7 +70,7 @@ export class AuthController {
       });
     }
 
-    const newTokens = await this.authService.refreshTokens(oldRefreshToken);
+    const newTokens = await this.authService.refreshToken(oldRefreshToken);
 
     response.cookie('refreshToken', newTokens.refresh_token, {
       httpOnly: true,

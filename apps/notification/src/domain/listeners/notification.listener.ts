@@ -1,91 +1,24 @@
+import { MonitoringService } from '@modules/monitoring';
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
-import { MonitoringService } from '@modules/monitoring';
-import { NotificationService } from '../notification.service';
 
+/*
+/* When a notification is successfully sent, it publishes an event with the notification details — no
+/* different listeners are currently wired up to act on it, so it's passive tracking.
+*/
 @Injectable()
 export class NotificationListener {
-  constructor(
-    private monitor: MonitoringService,
-    private readonly notificationService: NotificationService,
-  ) {}
+  constructor(private monitor: MonitoringService) {}
 
-  @OnEvent('transaction.created')
-  async handleTransactionCreatedEvent(payload: any) {
-    const { userId, amount, type, reference } = payload;
-
-    await this.notificationService.sendNotification({
-      userId,
-      channel: NotificationChannel.IN_APP,
-      category: NotificationCategory.TRANSACTION,
-      title: `Transaction ${type}`,
-      content: `Your ${type} transaction of $${amount} was processed. Reference: ${reference}`,
-      metadata: payload,
-    });
-
-    // Also send email notification
-    await this.notificationService.sendNotification({
-      userId,
-      channel: NotificationChannel.EMAIL,
-      category: NotificationCategory.TRANSACTION,
-      title: `Transaction ${type} Notification`,
-      content: `Your ${type} transaction of $${amount} was processed. Reference: ${reference}`,
-      metadata: payload,
-    });
+  @OnEvent('notification.sent')
+  handleNotificationSent(payload: { notificationId: string; channel: string; userId: string }) {
+    this.monitor.info(`Notification sent: ${payload.notificationId} via ${payload.channel} to user ${payload.userId}`);
   }
 
-  @OnEvent('user.registered')
-  async handleUserRegisteredEvent(payload: any) {
-    const { userId, email } = payload;
-
-    await this.notificationService.sendNotification({
-      userId,
-      channel: NotificationChannel.EMAIL,
-      category: NotificationCategory.SYSTEM,
-      title: 'Welcome to OnePe!',
-      content: 'Thank you for registering with OnePe. Your account has been successfully created.',
-      metadata: { email },
-    });
-  }
-
-  @OnEvent('recharge.completed')
-  async handleRechargeCompletedEvent(payload: any) {
-    const { userId, amount, provider } = payload;
-
-    await this.notificationService.sendNotification({
-      userId,
-      channel: NotificationChannel.IN_APP,
-      category: NotificationCategory.RECHARGE,
-      title: 'Recharge Successful',
-      content: `Your wallet has been recharged with $${amount} via ${provider}.`,
-      metadata: payload,
-    });
-  }
-
-  @OnEvent('security.alert')
-  async handleSecurityAlertEvent(payload: any) {
-    const { userId, message, severity } = payload;
-
-    await this.notificationService.sendNotification({
-      userId,
-      channel: NotificationChannel.EMAIL,
-      category: NotificationCategory.SECURITY,
-      title: `Security Alert: ${severity}`,
-      content: message,
-      metadata: payload,
-    });
-
-    // Also send SMS for critical alerts
-    if (severity === 'critical') {
-      await this.notificationService.sendNotification({
-        userId,
-        channel: NotificationChannel.SMS,
-        category: NotificationCategory.SECURITY,
-        title: 'Security Alert',
-        content: message,
-        metadata: payload,
-      });
-    }
+  @OnEvent('notification.failed')
+  handleNotificationFailed(payload: { notificationId: string; channel: string; userId: string; error: string }) {
+    this.monitor.error(
+      `Notification failed: ${payload.notificationId} via ${payload.channel} to user ${payload.userId} — ${payload.error}`,
+    );
   }
 }
