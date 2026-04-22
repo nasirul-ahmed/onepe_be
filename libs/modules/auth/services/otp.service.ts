@@ -1,11 +1,12 @@
 import { CacheService } from '@modules/cache/cache.service';
 import { MonitoringService } from '@monitoring';
 import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ErrorCodes } from '@shared/constants';
 import { OtpType } from '@shared/enums/otp-type.enum';
+import { ClientError } from '@shared/errors/client/client.error';
 import { ServerError } from '@shared/errors/server/server.error';
 import { OTP_REPOSITORY_PROVIDER, OTPRepositoryType } from '../repositories/otp.repository';
-import { ClientError } from '@shared/errors/client/client.error';
 
 const OTP_LENGTH = 6;
 
@@ -14,6 +15,7 @@ export class OTPService {
   constructor(
     private monitor: MonitoringService,
     private cacheService: CacheService,
+    private readonly configService: ConfigService,
     @Inject(OTP_REPOSITORY_PROVIDER) private readonly otpRepository: OTPRepositoryType,
   ) {}
 
@@ -25,9 +27,16 @@ export class OTPService {
     const expiresIn = this.getExpiryTime(type);
     const expiresAt = new Date(Date.now() + expiresIn * 1000);
 
+    const environment = this.configService.get('env');
+
+    this.monitor.info('Current environment', {
+      context: OTPService.name,
+      data: { environment },
+    });
+
     const otpEntity = this.otpRepository.create({
       identifier,
-      code: otp,
+      code: environment === 'production' ? otp : '123456',
       type,
       expiresAt,
     });

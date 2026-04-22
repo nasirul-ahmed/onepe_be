@@ -64,6 +64,19 @@ export class Transaction {
   @Column({ nullable: true })
   category: string; // recharge, transfer, payment, etc.
 
+  /**
+   * Whether this transaction has a hold on wallet funds
+   * Used for reserve/release pattern in recharge flow
+   */
+  @Column({ default: false })
+  walletHold: boolean;
+
+  /**
+   * Idempotency key to prevent duplicate processing
+   */
+  @Column({ nullable: true, unique: true })
+  idempotencyKey: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

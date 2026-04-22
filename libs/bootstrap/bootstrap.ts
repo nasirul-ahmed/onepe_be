@@ -35,6 +35,8 @@ export class PlatformBootstrap {
 
     if (options.startMicroservices) {
       const redisClientConfig: RedisClientConfigService = app.get(RedisClientConfigService);
+
+      // we are using redis based microservices for all our services, so we can directly connect to it without checking the framework type
       app.connectMicroservice<MicroserviceOptions>({ transport: Transport.REDIS, options: redisClientConfig.redis });
 
       await app.startAllMicroservices();

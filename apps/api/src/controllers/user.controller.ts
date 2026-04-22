@@ -1,18 +1,24 @@
 import { UsersService } from '@modules/users/users.service';
 import { Controller, Get, Req, UseGuards } from '@nestjs/common';
+import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
+import { NotAuthenticatedClientError } from '@shared/errors/client/not-authenticated.error';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 
+@UseGuards(AuthGuard)
 @Controller('user')
 export class UserController {
   constructor(private readonly userService: UsersService) {}
 
-  @UseGuards(AuthGuard)
   @Get('profile')
+  // @IsAuthenticated(true)
   getProfile(@Req() req: AuthenticatedRequest) {
-    const user = req.authUser;
+    const user = req.user;
 
-    console.log('UserController: getProfile called for user:', user);
+    if (!user || !user.id) {
+      throw new NotAuthenticatedClientError({ context: this, message: 'User not authenticated' });
+    }
+
     return {
       id: user.id,
       phone: user.phone,

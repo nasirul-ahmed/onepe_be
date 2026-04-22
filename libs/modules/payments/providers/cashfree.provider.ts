@@ -1,177 +1,88 @@
 import { PaymentsConfigService } from '@configuration/payments';
 import { Injectable } from '@nestjs/common';
-import { generateUUid } from '@shared/helpers/utils';
-import * as crypto from 'crypto';
-import { HttpRequestOptions, MethodsEnum } from 'libs/http-request';
+import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
+import { Cashfree, CFEnvironment } from 'cashfree-pg';
+import dayjs from 'dayjs';
 import { MonitoringService } from '../../monitoring';
-import { CreatePaymentDto } from '../dto/create-payment.dto';
-import { ProcessWebhookDto } from '../dto/process-webhook.dto';
-import { BasePaymentProvider } from './base-payment.provider';
+import { CreateOrderDto } from '../dto/create-payment.dto';
+import { WebhookResult } from '../interfaces/payment-provider.interface';
+import { BasePaymentProvider } from './base.provider';
 
 @Injectable()
 export class CashfreeProvider extends BasePaymentProvider {
-  private readonly cashfree: any;
+  readonly gateway = PaymentGateway.CASHFREE;
+  private readonly client: Cashfree;
 
   constructor(
-    private readonly monitoringService: MonitoringService,
     private readonly configService: PaymentsConfigService,
+    private readonly monitoringService: MonitoringService,
   ) {
     super();
+
+    const isProduction = this.configService.getEnvironment('cashfree') === 'PRODUCTION';
+    const environment = isProduction ? CFEnvironment.PRODUCTION : CFEnvironment.SANDBOX;
+
+    this.client = new Cashfree(environment, this.configService.cashfree.appId, this.configService.cashfree.secretKey);
   }
 
-  async createPayment<T = any>(createPaymentDto: CreatePaymentDto): Promise<T> {
+  async createOrder<T = any>(createPaymentDto: CreateOrderDto): Promise<T> {
     try {
-      const receipt = createPaymentDto.receipt || generateUUid();
-
-      // This is a simplified implementation - actual implementation would use Cashfree SDK
-      const orderData = {
+      const request = {
         order_amount: createPaymentDto.amount,
         order_currency: createPaymentDto.currency || 'INR',
-        order_id: receipt,
+        order_id: createPaymentDto.transactionId, // Using your ID as Cashfree's Order ID
         customer_details: {
           customer_id: createPaymentDto.userId,
+          customer_phone: createPaymentDto.customerPhone || '9999999999', // Cashfree requires phone
+          customer_email: createPaymentDto.customerEmail || 'test@example.com',
         },
         order_meta: {
-          return_url: createPaymentDto.callbackUrl,
-          notify_url: createPaymentDto.webhookUrl,
+          return_url: `${this.configService.cashfree.baseUrl}/payment/verify?order_id={order_id}`,
         },
       };
 
-      const httpRequestOptions = new HttpRequestOptions({
-        url: `${this.configService.cashfree.baseUrl}/api/v1/order/create`,
-        method: MethodsEnum.POST,
-        body: orderData,
-      });
-
-      httpRequestOptions.addHeaders({
-        'Content-Type': 'application/json',
-        'x-client-id': this.configService.cashfree.appId,
-        'x-client-secret': this.configService.cashfree.secretKey,
-      });
-
-      const { body: order } = await this.requestJson<typeof orderData, { order_id: string }>({ httpRequestOptions });
-
-      if (!order) {
-        throw new Error('Failed to create Cashfree order');
-      }
+      const response = await this.client.PGCreateOrder(request);
+      const order = response.data;
 
       this.monitoringService.info('Cashfree payment order created', {
         context: 'CashfreeProvider',
-        data: { orderId: order.order_id, transactionId: createPaymentDto.transactionId },
+        data: { orderId: order.cf_order_id, transactionId: createPaymentDto.transactionId },
       });
 
       return order as T;
-    } catch (error) {
+    } catch (error: any) {
       this.monitoringService.error('Failed to create Cashfree order', {
         context: 'CashfreeProvider',
-        error: error.message,
+        error: error.response?.data?.message || error.message,
         data: { transactionId: createPaymentDto.transactionId },
       });
       throw error;
     }
   }
 
-  async verifyPayment<T = any>(paymentId: string): Promise<T> {
+  verifyWebhookSignature(signature: string, rawBody: string, timestamp?: string): boolean {
     try {
-      const httpRequestOptions = new HttpRequestOptions({
-        method: MethodsEnum.GET,
-        url: `${this.configService.cashfree.baseUrl}/api/v1/order/${paymentId}`,
-      });
-
-      httpRequestOptions.addHeaders({
-        'x-client-id': this.configService.cashfree.appId,
-        'x-client-secret': this.configService.cashfree.secretKey,
-      });
-
-      const response = await this.requestJson<any, any>({ httpRequestOptions });
-
-      if (!response.success) {
-        throw new Error(response.message || 'Failed to verify Cashfree payment');
-      }
-
-      return response.body as T;
-    } catch (error) {
-      this.monitoringService.error('Failed to verify Cashfree payment', {
-        context: 'CashfreeProvider',
-        error: error.message,
-        data: { paymentId },
-      });
-      throw error;
+      this.client.PGVerifyWebhookSignature(
+        signature,
+        rawBody,
+        timestamp ? `${dayjs(timestamp).unix()}` : `${dayjs().unix()}`,
+      );
+      return true;
+    } catch (err) {
+      return false;
     }
   }
 
-  async processWebhook<T = any>(webhookData: ProcessWebhookDto): Promise<T> {
-    try {
-      // Verify webhook signature for Cashfree
-      const generatedSignature = crypto
-        .createHmac('sha256', process.env.CASHFREE_WEBHOOK_SECRET)
-        .update(webhookData.rawBody)
-        .digest('base64');
+  processWebhook(payload: any): WebhookResult {
+    const { data } = payload;
+    const order = data.order;
+    const payment = data.payment;
 
-      if (generatedSignature !== webhookData.signature) {
-        this.monitoringService.warn('Invalid Cashfree webhook signature', {
-          context: 'CashfreeProvider',
-          data: { receivedSignature: webhookData.signature },
-        });
-        throw new Error('Invalid webhook signature');
-      }
-
-      const event = webhookData.payload;
-
-      this.monitoringService.info('Cashfree webhook processed', {
-        context: 'CashfreeProvider',
-        data: { orderId: event.orderId, paymentStatus: event.paymentStatus },
-      });
-
-      return event as T;
-    } catch (error) {
-      this.monitoringService.error('Failed to process Cashfree webhook', {
-        context: 'CashfreeProvider',
-        error: error.message,
-      });
-      throw error;
-    }
-  }
-
-  async refundPayment<T = any>(paymentId: string, amount: number, reason?: string): Promise<T> {
-    try {
-      const refundData = {
-        refund_amount: amount,
-        refund_note: reason || 'Customer refund',
-        refund_id: `refund_${Date.now()}`,
-      };
-
-      const httpRequestOptions = new HttpRequestOptions({
-        url: `${this.configService.cashfree.baseUrl}/api/v1/refund/${paymentId}`,
-        method: MethodsEnum.POST,
-        body: refundData,
-      });
-
-      httpRequestOptions.addHeaders({
-        'Content-Type': 'application/json',
-        'x-client-id': this.configService.cashfree.appId,
-        'x-client-secret': this.configService.cashfree.secretKey,
-      });
-
-      const refundResponse = await this.requestJson<typeof refundData, { refund_id: string }>({ httpRequestOptions });
-
-      if (!refundResponse) {
-        throw new Error(refundResponse.message || 'Failed to process Cashfree refund');
-      }
-
-      this.monitoringService.info('Cashfree refund processed', {
-        context: 'CashfreeProvider',
-        data: { paymentId, refundId: refundResponse.body.refund_id, amount, reason },
-      });
-
-      return refundResponse.body as T;
-    } catch (error) {
-      this.monitoringService.error('Failed to process Cashfree refund', {
-        context: 'CashfreeProvider',
-        error: error.message,
-        data: { paymentId },
-      });
-      throw error;
-    }
+    return {
+      gatewayPaymentId: payment.cf_payment_id.toString(),
+      gatewayOrderId: order.order_id,
+      amount: payment.payment_amount,
+      status: payment.payment_status === 'SUCCESS' ? PaymentStatus.SUCCESS : PaymentStatus.FAILED,
+    };
   }
 }

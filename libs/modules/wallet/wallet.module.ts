@@ -2,14 +2,21 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CacheModule } from '../cache/cache.module';
 import { Transaction } from '../database/entities/transaction.entity';
-import { TransactionsModule } from '../transactions/transactions.module';
+import { WalletLedger } from '../database/entities/wallet-ledger.entity';
 import { Wallet } from '../database/entities/wallet.entity';
+import { MonitoringModule } from '../monitoring/monitoring.module';
+import { TransactionsModule } from '../transactions/transactions.module';
+import { WalletLedgerService } from './wallet-ledger.service';
 import { WalletService } from './wallet.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Wallet, Transaction]), CacheModule, forwardRef(() => TransactionsModule)],
-  providers: [WalletService],
-  controllers: [],
-  exports: [WalletService],
+  imports: [
+    TypeOrmModule.forFeature([Wallet, Transaction, WalletLedger]),
+    CacheModule,
+    MonitoringModule,
+    forwardRef(() => TransactionsModule),
+  ],
+  providers: [WalletService, WalletLedgerService],
+  exports: [WalletService, WalletLedgerService],
 })
 export class WalletModule {}

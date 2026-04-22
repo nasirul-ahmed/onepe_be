@@ -38,9 +38,25 @@ export class Wallet {
 
   /**
    * Wallet balance (decimal, precision: 15, scale: 2)
+   * This is the TOTAL balance (available + held)
    */
   @Column({ type: 'decimal', precision: 15, scale: 2, default: 0 })
   balance: number;
+
+  /**
+   * Held/Reserved balance for pending transactions
+   * This amount is reserved and cannot be used for other transactions
+   */
+  @Column({ type: 'decimal', precision: 15, scale: 2, default: 0 })
+  heldBalance: number;
+
+  /**
+   * Available balance (computed: balance - heldBalance)
+   * Not stored in DB, computed on demand
+   */
+  get availableBalance(): number {
+    return Number(this.balance) - Number(this.heldBalance);
+  }
 
   /**
    * Wallet status (enum)

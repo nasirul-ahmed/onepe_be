@@ -1,14 +1,21 @@
 import { AuthModule } from '@modules/auth';
 import { UsersModule } from '@modules/users/users.module';
-import { Module } from '@nestjs/common';
-import { AuthController } from './controllers/auth.controller';
+import { WalletModule } from '@modules/wallet/wallet.module';
 import { BullModule } from '@nestjs/bullmq';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { NOTIFICATION_QUEUE_CONFIG } from '@shared/constants';
+import { JwtMiddleware } from '@shared/middlewares/jwt.middleware';
+import { AuthController } from './controllers/auth.controller';
 import { UserController } from './controllers/user.controller';
 
 @Module({
-  imports: [AuthModule, UsersModule, BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG)],
+  imports: [AuthModule, UsersModule, WalletModule, BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG)],
   controllers: [AuthController, UserController],
   providers: [],
 })
-export class ApiModule {}
+export class ApiModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(JwtMiddleware).forRoutes('*');
+    // .forRoutes({ path: 'wallet/*', method: RequestMethod.POST });
+  }
+}

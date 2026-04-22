@@ -1,3 +1,6 @@
+import { Circle } from '@modules/database/entities/circle.entity';
+import { Operator } from '@modules/database/entities/operator.entity';
+import { Plan } from '@modules/database/entities/plan.entity';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ErrorCodes } from '@shared/constants/error-codes';
@@ -7,9 +10,6 @@ import { CacheService } from '../cache/cache.service';
 import { MonitoringService } from '../monitoring';
 import { CreatePlanDto } from './dto/create-plan.dto';
 import { PlanQueryDto } from './dto/plan-query.dto';
-import { Plan } from '@modules/database/entities/plan.entity';
-import { Operator } from '@modules/database/entities/operator.entity';
-import { Circle } from '@modules/database/entities/circle.entity';
 
 @Injectable()
 export class PlansService {
@@ -53,7 +53,7 @@ export class PlansService {
       });
 
       return savedPlan;
-    } catch (error) {
+    } catch (error: any) {
       this.monitoringService.error('Failed to create plan', {
         context: 'PlansService',
         error: error.message,

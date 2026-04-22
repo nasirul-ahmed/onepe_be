@@ -1,7 +1,7 @@
 import { PaymentGateway } from '@shared/enums/payment.enum';
-import { IsEnum, IsNumber, IsOptional, IsPositive, IsString, IsUUID } from 'class-validator';
+import { IsEmail, IsEnum, IsNumber, IsOptional, IsPositive, IsString, IsUUID } from 'class-validator';
 
-export class CreatePaymentDto {
+export class CreateOrderDto {
   @IsUUID()
   transactionId: string;
 
@@ -34,4 +34,14 @@ export class CreatePaymentDto {
   @IsString()
   @IsOptional()
   webhookUrl?: string;
+
+  @IsString()
+  @IsOptional()
+  customerPhone?: string;
+
+  @IsEmail()
+  customerEmail?: string;
+
+  @IsString()
+  internalOrderId: string;
 }

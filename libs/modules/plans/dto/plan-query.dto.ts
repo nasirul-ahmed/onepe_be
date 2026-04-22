@@ -1,6 +1,6 @@
+import { PlanCategory, PlanType } from '@modules/database/entities/plan.entity';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEnum, IsNumber, IsOptional, IsString, IsUUID } from 'class-validator';
-import { PlanCategory, PlanType } from '../entities/plan.entity';
 
 export class PlanQueryDto {
   @ApiProperty({ required: false })

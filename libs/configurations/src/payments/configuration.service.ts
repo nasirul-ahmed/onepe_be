@@ -47,4 +47,12 @@ export class PaymentsConfigService {
     }
     return false;
   }
+
+  getEnvironment(provider: 'razorpay' | 'cashfree'): string {
+    if (provider === 'cashfree') {
+      return this.cashfree?.env || 'SANDBOX';
+    }
+    // Razorpay does not have a separate environment config, it uses the same keys for both
+    return 'PRODUCTION'; // Assume production if Razorpay keys are present
+  }
 }

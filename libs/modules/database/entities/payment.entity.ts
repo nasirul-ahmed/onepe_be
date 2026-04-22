@@ -24,6 +24,9 @@ export class Payment {
   @Column({ type: 'varchar', length: 255, nullable: true })
   gatewayPaymentId: string;
 
+  @Column({ type: 'varchar', length: 255, nullable: false })
+  internalOrderId: string;
+
   @Column({ type: 'enum', enum: PaymentStatus, default: PaymentStatus.PENDING })
   status: PaymentStatus;
 

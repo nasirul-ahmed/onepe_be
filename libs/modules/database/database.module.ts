@@ -10,6 +10,7 @@ import { Transaction } from './entities/transaction.entity';
 import { UserDevice } from './entities/user-devices.entity';
 import { User } from './entities/user.entity';
 import { Wallet } from './entities/wallet.entity';
+import { WalletLedger } from './entities/wallet-ledger.entity';
 import { NotificationPreference } from './entities/notification-preference.entity';
 
 @Global()
@@ -33,7 +34,7 @@ import { NotificationPreference } from './entities/notification-preference.entit
         return {
           ...config.postgres,
           type: 'postgres' as const,
-          entities: [User, OTP, Wallet, Transaction, UserDevice, Notification, NotificationPreference, ],
+          entities: [User, OTP, Wallet, WalletLedger, Transaction, UserDevice, Notification, NotificationPreference],
           migrationsRun: config.postgres.migrationsRun,
           migrationsTableName: config.postgres.migrationsTableName,
           migrations: [__dirname + '/migrations/*.{ts,js}'],

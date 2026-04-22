@@ -10,12 +10,12 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { ErrorCodes } from '@shared/constants';
 import { OtpType } from '@shared/enums/otp-type.enum';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { Request, Response } from 'express';
-import { LogoutResponseDto, RefreshTokenDto, RequestOtpDto } from '../dtos/auth.dto';
+import { RefreshTokenDto, RequestOtpDto } from '../dtos/auth.dto';
 
 @Controller('auth')
 export class AuthController {
