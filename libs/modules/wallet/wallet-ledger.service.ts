@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { LedgerEntryType, WalletLedger } from '../database/entities/wallet-ledger.entity';
 import { MonitoringService } from '../monitoring';
 
@@ -23,6 +23,59 @@ export class WalletLedgerService {
     private readonly ledgerRepository: Repository<WalletLedger>,
     private readonly monitor: MonitoringService,
   ) {}
+
+  async writeLedgerWithManager(
+    manager: EntityManager,
+    walletId: string,
+    amount: number,
+    type: LedgerEntryType,
+    referenceId: string,
+    balanceAfter: number,
+    idempotencyKey?: string,
+    metadata?: Record<string, any>,
+    notes?: string,
+  ): Promise<WalletLedger> {
+    // Idempotency check WITH SAME MANAGER
+    if (idempotencyKey) {
+      const existing = await manager.findOne(WalletLedger, {
+        where: { idempotencyKey, walletId },
+      });
+
+      if (existing) {
+        this.monitor.info('Ledger entry already exists (idempotent)', {
+          data: { walletId, idempotencyKey, type, amount, referenceId },
+        });
+        return existing;
+      }
+    }
+
+    const entry = manager.create(WalletLedger, {
+      walletId,
+      amount,
+      type,
+      referenceId,
+      balanceAfter,
+      idempotencyKey,
+      metadata: metadata || {},
+      notes,
+    });
+
+    const savedEntry = await manager.save(entry);
+
+    this.monitor.info('Ledger entry created (TX)', {
+      data: {
+        walletId,
+        entryId: savedEntry.id,
+        type,
+        amount,
+        balanceAfter,
+        referenceId,
+        idempotencyKey,
+      },
+    });
+
+    return savedEntry;
+  }
 
   /**
    * Write a ledger entry (immutable append-only operation)

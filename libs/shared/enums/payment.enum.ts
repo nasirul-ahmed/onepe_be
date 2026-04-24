@@ -1,8 +1,6 @@
 export enum PaymentGateway {
   RAZORPAY = 'razorpay',
   CASHFREE = 'cashfree',
-  PAYTM = 'paytm',
-  DEMO = 'demo',
 }
 
 export enum PaymentStatus {

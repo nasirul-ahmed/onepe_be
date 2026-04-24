@@ -38,7 +38,6 @@ export class WalletService {
     private cacheService: CacheService,
     private ledgerService: WalletLedgerService,
     @InjectRepository(Wallet) private readonly walletRepository: Repository<Wallet>,
-    @Inject(forwardRef(() => TransactionsService)) private txnService: TransactionsService,
     @InjectRepository(Transaction) private readonly transactionRepository: Repository<Transaction>,
   ) {}
 
@@ -74,83 +73,6 @@ export class WalletService {
     // Cache wallet for 60 seconds
     await this.cacheService.setCache({ key: cacheKey, data: wallet, expire: 60 });
     return wallet;
-  }
-
-  async updateBalance(
-    userId: string,
-    amount: number,
-    type: TransactionType,
-    description: string,
-    reference?: string,
-    provider?: string,
-    metadata?: any,
-  ): Promise<{ wallet: Wallet; transaction: Transaction }> {
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      const wallet = await queryRunner.manager.findOne(Wallet, {
-        where: { user: { id: userId } },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!wallet) {
-        throw new NotFoundClientError({
-          message: 'Wallet not found',
-          code: ErrorCodes.WALLET_NOT_FOUND,
-          context: {},
-        });
-      }
-      if (wallet.status !== WalletStatus.ACTIVE) {
-        throw new NotValidClientError({
-          message: 'Wallet is not active',
-          code: ErrorCodes.WALLET_NOT_ACTIVE,
-          context: {},
-        });
-      }
-      // Validate transaction based on type
-      if (type === TransactionType.DEBIT && wallet.balance < amount) {
-        throw new NotValidClientError({
-          message: 'Insufficient balance',
-          code: ErrorCodes.INSUFFICIENT_BALANCE,
-          context: {},
-        });
-      }
-
-      // Update balance
-      if (type === TransactionType.CREDIT) {
-        wallet.balance += amount;
-      } else if (type === TransactionType.DEBIT) {
-        wallet.balance -= amount;
-      }
-
-      wallet.version += 1;
-
-      // Create transaction record using TransactionsService
-      const transaction = await this.txnService.createTransaction(
-        userId,
-        wallet.id,
-        amount,
-        type,
-        description,
-        TransactionStatus.COMPLETED,
-        reference,
-        provider,
-        metadata,
-        type === TransactionType.CREDIT ? 'recharge' : 'transfer',
-      );
-
-      await queryRunner.manager.save(wallet);
-      await queryRunner.commitTransaction();
-
-      return { wallet, transaction };
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
   }
 
   async getTransactions(userId: string, page = 1, limit = 10): Promise<PaginatedResponseDto<Transaction>> {
@@ -206,6 +128,13 @@ export class WalletService {
     idempotencyKey?: string,
     metadata?: Record<string, any>,
   ): Promise<ReserveBalanceResult> {
+    if (amount <= 0) {
+      throw new NotValidClientError({
+        message: 'Invalid amount',
+        code: ErrorCodes.INVALID_AMOUNT,
+        context: 'Reserve Balance',
+      });
+    }
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -247,6 +176,18 @@ export class WalletService {
       wallet.heldBalance = Number(wallet.heldBalance) + amount;
       wallet.version += 1;
 
+      const existing = await queryRunner.manager.findOne(Transaction, {
+        where: { reference: transactionId },
+      });
+
+      if (existing) {
+        return {
+          wallet,
+          transaction: existing,
+          holdId: existing.id,
+        };
+      }
+
       // Create transaction record with HOLD status
       const transaction = this.transactionRepository.create({
         user: { id: userId } as User,
@@ -257,7 +198,6 @@ export class WalletService {
         description: description || `Balance reserved for transaction`,
         reference: transactionId,
         provider: 'RECHARGE',
-        walletHold: true,
         idempotencyKey,
         metadata: {
           holdType: 'reserve',
@@ -268,22 +208,39 @@ export class WalletService {
 
       await queryRunner.manager.save(wallet);
       await queryRunner.manager.save(transaction);
-      await queryRunner.commitTransaction();
 
-      // Write ledger entry (after main transaction commits)
-      await this.ledgerService.writeLedger(
+      await this.ledgerService.writeLedgerWithManager(
+        queryRunner.manager,
         wallet.id,
         amount,
-        LedgerEntryType.RESERVE,
+        LedgerEntryType.RESERVE, // or CONFIRM / RELEASE / CREDIT
         transactionId,
-        Number(wallet.balance), // Balance doesn't change on reserve, only held increases
+        Number(wallet.balance),
         idempotencyKey,
         {
           service: 'recharge',
+          holdType: 'reserve',
           ...metadata,
         },
         description,
       );
+
+      await queryRunner.commitTransaction();
+
+      // Write ledger entry (after main transaction commits)
+      // await this.ledgerService.writeLedger(
+      //   wallet.id,
+      //   amount,
+      //   LedgerEntryType.RESERVE,
+      //   transactionId,
+      //   Number(wallet.balance), // Balance doesn't change on reserve, only held increases
+      //   idempotencyKey,
+      //   {
+      //     service: 'recharge',
+      //     ...metadata,
+      //   },
+      //   description,
+      // );
 
       this.monitor.log('info', 'Wallet balance reserved', {
         userId,
@@ -339,7 +296,7 @@ export class WalletService {
         });
       }
 
-      if (!transaction.walletHold) {
+      if (transaction.status !== TransactionStatus.PROCESSING) {
         throw new NotValidClientError({
           message: 'Transaction does not have a wallet hold',
           code: ErrorCodes.INVALID_REQUEST,
@@ -355,7 +312,7 @@ export class WalletService {
         throw new NotValidClientError({
           message: 'Hold amount mismatch',
           code: ErrorCodes.INVALID_REQUEST,
-          context: { expectedHold: holdAmount, actualHeldBalance: wallet.heldBalance },
+          context: WalletService.name,
         });
       }
 
@@ -364,22 +321,24 @@ export class WalletService {
       wallet.heldBalance = Number(wallet.heldBalance) - holdAmount;
       wallet.version += 1;
 
+      if (wallet.heldBalance < 0) {
+        throw new NotValidClientError({
+          message: 'Invariant violation',
+          code: ErrorCodes.INVALID_REQUEST,
+          context: WalletService.name,
+        });
+      }
+
       // Update transaction status
       transaction.status = TransactionStatus.COMPLETED;
       transaction.completedAt = new Date();
-      if (providerReferenceId) {
-        transaction.metadata = {
-          ...transaction.metadata,
-          providerReferenceId,
-        };
-      }
+      transaction.providerReferenceId = providerReferenceId;
 
       await queryRunner.manager.save(wallet);
       await queryRunner.manager.save(transaction);
-      await queryRunner.commitTransaction();
 
-      // Write ledger entry (after main transaction commits)
-      await this.ledgerService.writeLedger(
+      await this.ledgerService.writeLedgerWithManager(
+        queryRunner.manager,
         wallet.id,
         holdAmount,
         LedgerEntryType.CONFIRM,
@@ -391,6 +350,22 @@ export class WalletService {
           providerReferenceId,
         },
       );
+
+      await queryRunner.commitTransaction();
+
+      // Write ledger entry (after main transaction commits)
+      // await this.ledgerService.writeLedger(
+      //   wallet.id,
+      //   holdAmount,
+      //   LedgerEntryType.CONFIRM,
+      //   transactionId,
+      //   Number(wallet.balance),
+      //   transaction.idempotencyKey,
+      //   {
+      //     service: 'recharge',
+      //     providerReferenceId,
+      //   },
+      // );
 
       // Invalidate cache
       await this.cacheService.delCache(`wallet:${transaction.userId}`);
@@ -441,11 +416,16 @@ export class WalletService {
         });
       }
 
-      if (!transaction.walletHold) {
+      // Idempotent handling
+      if ([TransactionStatus.COMPLETED, TransactionStatus.FAILED].includes(transaction.status)) {
+        return { wallet: transaction.wallet, transaction };
+      }
+
+      if (transaction.status !== TransactionStatus.PROCESSING) {
         throw new NotValidClientError({
-          message: 'Transaction does not have a wallet hold',
+          message: 'Invalid transaction state',
           code: ErrorCodes.INVALID_REQUEST,
-          context: {},
+          context: { status: transaction.status },
         });
       }
 
@@ -465,6 +445,14 @@ export class WalletService {
       wallet.heldBalance = Number(wallet.heldBalance) - holdAmount;
       wallet.version += 1;
 
+      if (wallet.heldBalance < 0) {
+        throw new NotValidClientError({
+          message: 'Invariant violation',
+          code: ErrorCodes.INVALID_REQUEST,
+          context: WalletService.name,
+        });
+      }
+
       // Update transaction status
       transaction.status = TransactionStatus.FAILED;
       transaction.metadata = {
@@ -475,10 +463,9 @@ export class WalletService {
 
       await queryRunner.manager.save(wallet);
       await queryRunner.manager.save(transaction);
-      await queryRunner.commitTransaction();
 
-      // Write ledger entry (after main transaction commits)
-      await this.ledgerService.writeLedger(
+      await this.ledgerService.writeLedgerWithManager(
+        queryRunner.manager,
         wallet.id,
         holdAmount,
         LedgerEntryType.RELEASE,
@@ -490,6 +477,22 @@ export class WalletService {
           failureReason: failureReason || 'Hold released',
         },
       );
+
+      await queryRunner.commitTransaction();
+
+      // Write ledger entry (after main transaction commits)
+      // await this.ledgerService.writeLedger(
+      //   wallet.id,
+      //   holdAmount,
+      //   LedgerEntryType.RELEASE,
+      //   transactionId,
+      //   Number(wallet.balance),
+      //   transaction.idempotencyKey,
+      //   {
+      //     service: 'recharge',
+      //     failureReason: failureReason || 'Hold released',
+      //   },
+      // );
 
       // Invalidate cache
       await this.cacheService.delCache(`wallet:${transaction.userId}`);

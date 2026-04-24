@@ -1,3 +1,4 @@
+import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
 import { MonitoringService } from '@modules/monitoring';
 import { WalletService } from '@modules/wallet/wallet.service';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -12,10 +13,8 @@ import { NotValidServerError } from '@shared/errors/server/not-valid.error';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { Queue } from 'bullmq';
 import { DataSource, Repository } from 'typeorm';
-import { Payment } from '../../database/entities/payment.entity';
-import { CreateOrderDto } from '../dto/create-payment.dto';
 import { PaymentProviderFactory } from '../factories/payment-provider.factory';
-import { CreateOrderResult } from '../interfaces/payment-provider.interface';
+import { CreateOrderResult, CreatePayment } from '../interfaces/payment-provider.interface';
 
 @Injectable()
 export class PaymentsService {
@@ -25,42 +24,57 @@ export class PaymentsService {
     private readonly monitoring: MonitoringService,
     private readonly providerFactory: PaymentProviderFactory,
     @InjectQueue(NOTIFICATION_QUEUE) private readonly notificationQueue: Queue,
-    @InjectRepository(Payment) private readonly paymentRepository: Repository<Payment>,
-  ) {}
+    @InjectRepository(WalletTopups) private readonly walletTopupRespository: Repository<WalletTopups>,
+  ) {
+    console.log(this.dataSource.entityMetadatas.map((e) => e.name));
+  }
 
-  async createOrder(createPaymentDto: CreateOrderDto): Promise<CreateOrderResult & { paymentId: string }> {
+  async createOrder(
+    createPaymentDto: CreatePayment,
+  ): Promise<
+    Omit<CreateOrderResult, 'gatewayResponse'> & { topupId: string; gateway: PaymentGateway; key: string }
+  > {
     const provider = this.providerFactory.get(createPaymentDto.gateway);
 
-    const internalOrderId = `wp_${createPaymentDto.userId}_${Date.now()}`;
-    const result = await provider.createOrder({ ...createPaymentDto, internalOrderId });
+    const result = await provider.createOrder(createPaymentDto);
 
-    const payment = await this.paymentRepository.save(
-      this.paymentRepository.create({
+    const newAmount = typeof result.amount === 'string' ? parseInt(result.amount, 10) : result.amount;
+
+    const payment = await this.walletTopupRespository.save(
+      this.walletTopupRespository.create({
+        referenceId: createPaymentDto.referenceId,
         userId: createPaymentDto.userId,
         gateway: createPaymentDto.gateway,
-        amount: createPaymentDto.amount,
+        amount: newAmount,
         currency: result.currency,
-        gatewayPaymentId: result.gatewayOrderId,
-        internalOrderId,
+        gatewayOrderId: result.gatewayOrderId,
         status: PaymentStatus.PENDING,
+        gatewayResponse: result.gatewayResponse,
       }),
     );
 
     this.monitoring.info('Payment order created', {
       context: 'WalletLoadService.createOrder',
       data: {
-        paymentId: payment.id,
+        topupId: payment.id,
         userId: createPaymentDto.userId,
         gateway: createPaymentDto.gateway,
         amount: createPaymentDto.amount,
       },
     });
 
-    return { ...result, paymentId: payment.id };
+    delete result.gatewayResponse;
+
+    return {
+      amount: newAmount,
+      topupId: payment.id,
+      gateway: createPaymentDto.gateway,
+      ...result,
+    };
   }
 
   // Other methods (getPayment, listPayments, processRefund, etc.) would follow a similar pattern
-  async handleWebhook(gateway: PaymentGateway, signature: string, rawBody: string, payload: unknown) {
+  async handleWebhook(gateway: PaymentGateway, signature: string, rawBody: Buffer<ArrayBufferLike>, payload: unknown) {
     const provider = this.providerFactory.get(gateway);
 
     if (!provider.verifyWebhookSignature(signature, rawBody)) {
@@ -79,8 +93,8 @@ export class PaymentsService {
 
     if (result.status !== PaymentStatus.SUCCESS) return;
 
-    const payment = await this.paymentRepository.findOne({
-      where: { gatewayPaymentId: result.gatewayOrderId },
+    const payment = await this.walletTopupRespository.findOne({
+      where: { gatewayOrderId: result.gatewayOrderId },
     });
 
     if (!payment) {
@@ -102,7 +116,7 @@ export class PaymentsService {
 
     // 6. Credit wallet + mark payment success — single Postgres transaction
     await this.dataSource.transaction(async (em) => {
-      await em.update(Payment, payment.id, {
+      await em.update(WalletTopups, payment.id, {
         status: PaymentStatus.SUCCESS,
         gatewayPaymentId: result.gatewayPaymentId,
       });

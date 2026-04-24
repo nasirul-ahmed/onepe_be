@@ -4,8 +4,7 @@ import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { Cashfree, CFEnvironment } from 'cashfree-pg';
 import dayjs from 'dayjs';
 import { MonitoringService } from '../../monitoring';
-import { CreateOrderDto } from '../dto/create-payment.dto';
-import { WebhookResult } from '../interfaces/payment-provider.interface';
+import { CreatePayment, WebhookResult } from '../interfaces/payment-provider.interface';
 import { BasePaymentProvider } from './base.provider';
 
 @Injectable()
@@ -25,7 +24,7 @@ export class CashfreeProvider extends BasePaymentProvider {
     this.client = new Cashfree(environment, this.configService.cashfree.appId, this.configService.cashfree.secretKey);
   }
 
-  async createOrder<T = any>(createPaymentDto: CreateOrderDto): Promise<T> {
+  async createOrder<T = any>(createPaymentDto: CreatePayment): Promise<T> {
     try {
       const request = {
         order_amount: createPaymentDto.amount,
@@ -60,11 +59,11 @@ export class CashfreeProvider extends BasePaymentProvider {
     }
   }
 
-  verifyWebhookSignature(signature: string, rawBody: string, timestamp?: string): boolean {
+  verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>, timestamp?: string): boolean {
     try {
       this.client.PGVerifyWebhookSignature(
         signature,
-        rawBody,
+        rawBody.toString(),
         timestamp ? `${dayjs(timestamp).unix()}` : `${dayjs().unix()}`,
       );
       return true;

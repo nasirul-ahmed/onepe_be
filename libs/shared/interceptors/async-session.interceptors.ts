@@ -22,8 +22,6 @@ export class AsyncSessionInterceptor implements NestInterceptor {
     const parser = new UAParser(userAgent);
     const result = parser.getResult();
 
-    this.monitor.debug('Parsed user agent', { context: this.constructor.name, data: result });
-
     return {
       deviceType: result.device.type || 'desktop',
       os: result.os.name || 'unknown',
@@ -99,28 +97,28 @@ export class AsyncSessionInterceptor implements NestInterceptor {
     store.set(ASYNC_STORAGE, meta);
 
     return asyncLocalStorage.run(store, () => {
-      this.monitor.info('START processing incoming request', {
-        context: this.constructor.name,
-        data: { startedAt: now, meta },
-      });
+      // this.monitor.info('START processing incoming request', {
+      //   context: this.constructor.name,
+      //   data: { startedAt: now, meta },
+      // });
 
       return next.handle().pipe(
         tap(() => {
           const endAt = Date.now();
-          this.monitor.info('END processing incoming request', {
-            context: this.constructor.name,
-            timeSpend: endAt - now,
-            data: { startedAt: now, endAt, meta },
-          });
+          // this.monitor.info('END processing incoming request', {
+          //   context: this.constructor.name,
+          //   timeSpend: endAt - now,
+          //   data: { startedAt: now, endAt, meta },
+          // });
         }),
         catchError((err) => {
           const endAt = Date.now();
-          this.monitor.error(`Exception handled in global interceptor, message: ${err?.message}`, {
-            context: this.constructor.name,
-            timeSpend: endAt - now,
-            data: { startedAt: now, endAt, meta },
-            error: err,
-          });
+          // this.monitor.error(`Exception handled in global interceptor, message: ${err?.message}`, {
+          //   context: this.constructor.name,
+          //   timeSpend: endAt - now,
+          //   data: { startedAt: now, endAt, meta },
+          //   error: err,
+          // });
           return throwError(() => err);
         }),
       );

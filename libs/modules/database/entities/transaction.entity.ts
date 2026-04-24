@@ -13,8 +13,12 @@ import { User } from './user.entity';
 import { Wallet } from './wallet.entity';
 
 @Entity('transactions')
-@Index(['reference', 'provider'])
+@Index(['walletId', 'idempotencyKey'], { unique: true })
+@Index(['walletId', 'createdAt'])
 @Index(['userId', 'createdAt'])
+@Index(['status'])
+@Index(['reference'], { unique: true })
+@Index(['providerReferenceId'])
 export class Transaction {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -33,8 +37,17 @@ export class Transaction {
   @Column()
   walletId: string;
 
-  @Column({ type: 'decimal', precision: 15, scale: 2 })
+  @Column({
+    type: 'bigint',
+    transformer: {
+      to: (value: number) => value,
+      from: (value: string) => parseInt(value, 10),
+    },
+  })
   amount: number;
+
+  @Column({ type: 'varchar', length: 3, default: 'INR' })
+  currency: string;
 
   @Column({
     type: 'enum',
@@ -49,33 +62,27 @@ export class Transaction {
   })
   status: TransactionStatus;
 
-  @Column()
-  description: string;
+  @Column({ nullable: true })
+  description?: string;
 
   @Column({ nullable: true })
-  reference: string;
+  reference?: string;
 
   @Column({ nullable: true })
-  provider: string;
+  provider?: string;
 
-  @Column({ type: 'json', nullable: true })
-  metadata: any;
+  // CRITICAL (Razorpay pay_xxx / Cashfree id)
+  @Column({ nullable: true })
+  providerReferenceId?: string;
+
+  @Column({ type: 'jsonb', nullable: true })
+  metadata?: Record<string, any>;
 
   @Column({ nullable: true })
-  category: string; // recharge, transfer, payment, etc.
+  category?: string;
 
-  /**
-   * Whether this transaction has a hold on wallet funds
-   * Used for reserve/release pattern in recharge flow
-   */
-  @Column({ default: false })
-  walletHold: boolean;
-
-  /**
-   * Idempotency key to prevent duplicate processing
-   */
-  @Column({ nullable: true, unique: true })
-  idempotencyKey: string;
+  @Column({ nullable: true })
+  idempotencyKey?: string;
 
   @CreateDateColumn()
   createdAt: Date;
@@ -84,5 +91,5 @@ export class Transaction {
   updatedAt: Date;
 
   @Column({ nullable: true })
-  completedAt: Date;
+  completedAt?: Date;
 }

@@ -1,10 +1,11 @@
 import { PaymentsConfigService } from '@configuration/payments';
 import { Injectable } from '@nestjs/common';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
+import { Currency } from '@shared/enums/wallet.enum';
 import Razorpay from 'razorpay';
+import { Orders } from 'razorpay/dist/types/orders';
 import { MonitoringService } from '../../monitoring';
-import { CreateOrderDto } from '../dto/create-payment.dto';
-import { WebhookResult } from '../interfaces/payment-provider.interface';
+import { CreatePayment, WebhookResult } from '../interfaces/payment-provider.interface';
 import { BasePaymentProvider } from './base.provider';
 
 @Injectable()
@@ -23,26 +24,34 @@ export class RazorpayProvider extends BasePaymentProvider {
     });
   }
 
-  async createOrder<T = any>(createPaymentDto: CreateOrderDto): Promise<T> {
+  async createOrder<T = any>(createPaymentDto: CreatePayment): Promise<T> {
     try {
       const options = {
         amount: createPaymentDto.amount * 100, // Convert to paise
-        currency: createPaymentDto.currency || 'INR',
+        currency: createPaymentDto.currency || Currency.INR,
         receipt: createPaymentDto.receipt,
         notes: {
-          transactionId: createPaymentDto.transactionId,
+          referenceId: createPaymentDto.referenceId,
           userId: createPaymentDto.userId,
         },
       };
 
-      const order = await this.client.orders.create(options);
+      const order: Orders.RazorpayOrder = await this.client.orders.create(options);
 
       this.monitoringService.info('Razorpay payment order created', {
         context: RazorpayProvider.name,
-        data: { orderId: order.id, transactionId: createPaymentDto.transactionId },
+        data: { orderId: order.id, transactionId: createPaymentDto.transactionId, order },
       });
 
-      return order as T;
+      const returnData = {
+        key: this.configService.razorpay.keyId,
+        gatewayOrderId: order.id,
+        amount: order.amount,
+        currency: order.currency as Currency,
+        gatewayResponse: order,
+      };
+
+      return returnData as T;
     } catch (error: any) {
       this.monitoringService.error('Failed to create Razorpay order', {
         context: RazorpayProvider.name,
@@ -53,7 +62,7 @@ export class RazorpayProvider extends BasePaymentProvider {
     }
   }
 
-  verifyWebhookSignature(signature: string, rawBody: string): boolean {
+  verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>): boolean {
     const expected = this.hmac(this.configService.razorpay.webhookSecret, rawBody, 'hex');
     return this.safeCompare(expected, signature);
   }

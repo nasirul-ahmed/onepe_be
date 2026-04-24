@@ -207,7 +207,7 @@ export class AuthService {
   async isBlacklisted(refreshToken: string): Promise<boolean> {
     const hashedToken = this.hashToken(refreshToken);
     const result = await this.localCacheService.getCache(`blacklist:${hashedToken}`);
-    return result !== null;
+    return !!result;
   }
 
   private hashToken(token: string): string {

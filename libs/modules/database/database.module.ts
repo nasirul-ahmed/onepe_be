@@ -12,6 +12,7 @@ import { User } from './entities/user.entity';
 import { Wallet } from './entities/wallet.entity';
 import { WalletLedger } from './entities/wallet-ledger.entity';
 import { NotificationPreference } from './entities/notification-preference.entity';
+import { WalletTopups } from './entities/wallet-topups.entity';
 
 @Global()
 @Module({
@@ -34,7 +35,7 @@ import { NotificationPreference } from './entities/notification-preference.entit
         return {
           ...config.postgres,
           type: 'postgres' as const,
-          entities: [User, OTP, Wallet, WalletLedger, Transaction, UserDevice, Notification, NotificationPreference],
+          entities: [User, OTP, Wallet, WalletLedger, Transaction, UserDevice, Notification, NotificationPreference, WalletTopups],
           migrationsRun: config.postgres.migrationsRun,
           migrationsTableName: config.postgres.migrationsTableName,
           migrations: [__dirname + '/migrations/*.{ts,js}'],

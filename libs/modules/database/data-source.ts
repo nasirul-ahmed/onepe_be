@@ -45,7 +45,8 @@ const AppDataSource = new DataSource({
   //   InvitationConfig,
   //   Invitation,
   // ],
-  entities: [__dirname + '/entities/*.{ts,js}'],
+  // entities: [__dirname + '/entities/*.{ts,js}'],
+  entities: [__dirname + '/../../**/*.entity{.ts,.js}'],
   migrations: [__dirname + '/migrations/*{.ts,.js}'],
   migrationsTableName: 'typeorm_migrations',
   migrationsRun: false, // Run manually for production safety

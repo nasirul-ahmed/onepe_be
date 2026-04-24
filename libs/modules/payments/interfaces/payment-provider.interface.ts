@@ -1,11 +1,26 @@
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
-import { CreateOrderDto } from '../dto/create-payment.dto';
+import { Currency } from '@shared/enums/wallet.enum';
 
-export interface CreateOrderResult {
-  gatewayOrderId: string;
+export interface CreatePayment {
+  referenceId: string;
+  transactionId?: string;
+  userId: string;
   amount: number;
+  gateway: PaymentGateway;
+  currency?: Currency;
+  description?: string;
+  receipt?: string;
+  callbackUrl?: string;
+  webhookUrl?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+}
+export interface CreateOrderResult {
+  key: string;
+  gatewayOrderId: string;
+  amount: number | string;
   currency: string;
-  clientMeta: Record<string, unknown>;
+  gatewayResponse: Record<string, unknown>;
 }
 
 export interface WebhookResult {
@@ -18,7 +33,7 @@ export interface WebhookResult {
 export interface IPaymentProvider {
   readonly gateway: PaymentGateway;
 
-  createOrder(dto: CreateOrderDto): Promise<CreateOrderResult>;
-  verifyWebhookSignature(signature: string, rawBody: string, timestamp?: string): boolean;
+  createOrder(dto: CreatePayment): Promise<CreateOrderResult>;
+  verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>, timestamp?: string): boolean;
   processWebhook(payload: unknown): WebhookResult;
 }

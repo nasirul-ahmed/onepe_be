@@ -32,7 +32,7 @@ export class PaymentsConfigService {
   }
 
   get enabledProviders(): PaymentGateway[] {
-    const providers: PaymentGateway[] = [PaymentGateway.DEMO]; // Demo is always enabled for development
+    const providers: PaymentGateway[] = [];
     if (this.isRazorpayEnabled) providers.push(PaymentGateway.RAZORPAY);
     if (this.isCashfreeEnabled) providers.push(PaymentGateway.CASHFREE);
     return providers;

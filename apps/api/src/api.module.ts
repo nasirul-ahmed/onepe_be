@@ -7,10 +7,12 @@ import { NOTIFICATION_QUEUE_CONFIG } from '@shared/constants';
 import { JwtMiddleware } from '@shared/middlewares/jwt.middleware';
 import { AuthController } from './controllers/auth.controller';
 import { UserController } from './controllers/user.controller';
+import { WalletController } from './controllers/wallet.controller';
+import { PaymentsModule } from '@modules/payments/payments.module';
 
 @Module({
-  imports: [AuthModule, UsersModule, WalletModule, BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG)],
-  controllers: [AuthController, UserController],
+  imports: [AuthModule, UsersModule, WalletModule, PaymentsModule, BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG)],
+  controllers: [AuthController, UserController, WalletController],
   providers: [],
 })
 export class ApiModule implements NestModule {

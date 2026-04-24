@@ -52,7 +52,7 @@ export class PaymentProviderFactory {
       };
 
       // Add demo-specific stats if it's the demo provider
-      if (gateway === PaymentGateway.DEMO && 'getPaymentStats' in provider) {
+      if ('getPaymentStats' in provider) {
         stats[gateway].demoStats = (provider as any).getPaymentStats();
       }
     }

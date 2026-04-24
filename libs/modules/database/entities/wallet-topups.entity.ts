@@ -1,18 +1,27 @@
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
-@Entity('payments')
-export class Payment {
+@Entity('wallet_topups')
+export class WalletTopups {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: 'varchar', length: 100, unique: true })
+  referenceId: string;
+
+  @Column({ type: 'uuid', nullable: true })
   transactionId: string;
 
   @Column({ type: 'uuid' })
   userId: string;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2 })
+  @Column({
+    type: 'bigint',
+    transformer: {
+      to: (value: number) => value,
+      from: (value: string) => parseInt(value, 10),
+    },
+  })
   amount: number;
 
   @Column({ type: 'varchar', length: 3, default: 'INR' })
@@ -22,10 +31,10 @@ export class Payment {
   gateway: PaymentGateway;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
-  gatewayPaymentId: string;
+  gatewayOrderId: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: false })
-  internalOrderId: string;
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  gatewayPaymentId: string;
 
   @Column({ type: 'enum', enum: PaymentStatus, default: PaymentStatus.PENDING })
   status: PaymentStatus;
