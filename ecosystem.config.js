@@ -3,18 +3,22 @@ module.exports = {
     {
       name: 'api',
       script: 'node',
-      args: 'api/main.js',
+      args: 'dist/apps/api/main.js',
       exec_mode: 'fork',
       env: {
+	NODE_ENV: 'production',
+        PORT: 3000,
         SERVICE: 'api',
       },
     },
     {
       name: 'notification',
       script: 'node',
-      args: 'notification/main.js',
+      args: 'dist/apps/notification/main.js',
       exec_mode: 'fork',
       env: {
+	NODE_ENV: 'production',
+        PORT: 3001,
         SERVICE: 'notification',
       },
     },
