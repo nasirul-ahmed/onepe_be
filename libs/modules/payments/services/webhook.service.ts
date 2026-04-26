@@ -36,8 +36,9 @@ export class WebhookController {
     @Body() payload: unknown,
     @Req() req: RawBodyRequest<Request>,
   ): Promise<void> {
+    console.log('cashfree_webhook_recieved', { signature, rawBodyLength: req.rawBody?.length, timestamp });
     this.monitoring.debug('Cashfree webhook received', {
-      context: 'WebhookController.cashfree',
+      // context: 'WebhookController.cashfree',
       data: {
         hasRawBody: !!req.rawBody,
         rawBodyLength: req.rawBody?.length,
@@ -45,6 +46,13 @@ export class WebhookController {
         hasTimestamp: !!timestamp,
       },
     });
-    await this.paymentService.handleWebhook(PaymentGateway.CASHFREE, signature, req.rawBody, payload, timestamp, idempotencyKey);
+    await this.paymentService.handleWebhook(
+      PaymentGateway.CASHFREE,
+      signature,
+      req.rawBody,
+      payload,
+      timestamp,
+      idempotencyKey,
+    );
   }
 }

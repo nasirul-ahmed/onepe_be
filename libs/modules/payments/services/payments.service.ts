@@ -57,7 +57,7 @@ export class PaymentsService {
     );
 
     this.monitoring.info('Payment order created', {
-      context: 'WalletLoadService.createOrder',
+      // context: 'WalletLoadService.createOrder',
       data: {
         topupId: payment?.id,
         userId: createPaymentDto.userId,
@@ -93,13 +93,13 @@ export class PaymentsService {
 
     if (!provider.verifyWebhookSignature(signature, rawBody, timestamp)) {
       this.monitoring.warn('Invalid webhook signature', {
-        context: 'PaymentsService.handleWebhook',
+        // context: 'PaymentsService.handleWebhook',
         data: { gateway },
       });
       throw new NotValidServerError({
         context: 'PaymentsService.handleWebhook',
         code: ErrorCodes.INTERNAL_SERVER_ERROR,
-        public: { message: 'Invalid webhook signature' },
+        message: 'Invalid webhook signature',
       });
     }
 
@@ -110,7 +110,7 @@ export class PaymentsService {
 
       if (alreadyProcessed) {
         this.monitoring.info('Duplicate webhook ignored via idempotency key', {
-          context: 'PaymentsService.handleWebhook',
+          // context: 'PaymentsService.handleWebhook',
           data: { gateway, idempotencyKey },
         });
         return; // return 200 — Cashfree won't retry again
@@ -127,7 +127,7 @@ export class PaymentsService {
 
     if (!payment) {
       this.monitoring.warn('Webhook for unknown order', {
-        context: 'WalletLoadService.handleWebhook',
+        // context: 'WalletLoadService.handleWebhook',
         data: { gatewayOrderId: result.gatewayOrderId },
       });
       return;
@@ -136,7 +136,7 @@ export class PaymentsService {
     // 5. Idempotency — already processed
     if (payment.status === PaymentStatus.SUCCESS) {
       this.monitoring.info('Duplicate webhook ignored', {
-        context: 'WalletLoadService.handleWebhook',
+        // context: 'WalletLoadService.handleWebhook',
         data: { paymentId: payment.id },
       });
       return;
@@ -176,7 +176,7 @@ export class PaymentsService {
     });
 
     this.monitoring.info('Wallet credited via payment webhook', {
-      context: 'WalletLoadService.handleWebhook',
+      // context: 'WalletLoadService.handleWebhook',
       data: { paymentId: payment.id, userId: payment.userId, amount: payment.amount },
     });
   }

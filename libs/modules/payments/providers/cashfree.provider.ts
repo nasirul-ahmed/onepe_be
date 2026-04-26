@@ -73,7 +73,7 @@ export class CashfreeProvider extends BasePaymentProvider {
   verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>, timestamp?: string): boolean {
     if (!timestamp) {
       this.monitoring.warn('Cashfree webhook missing timestamp', {
-        context: 'CashfreeProvider.verifyWebhookSignature',
+        // context: 'CashfreeProvider.verifyWebhookSignature',
       });
       return false;
     }
@@ -82,7 +82,7 @@ export class CashfreeProvider extends BasePaymentProvider {
       // this.client.PGVerifyWebhookSignature(
       //   signature,
       //   rawBody.toString(),
-      //   timestamp ? `${dayjs(timestamp).unix()}` : `${dayjs().unix()}`,
+      //   timestamp,
       // );
 
       const signedData = timestamp + rawBody.toString('utf8');
@@ -93,7 +93,7 @@ export class CashfreeProvider extends BasePaymentProvider {
 
       if (!isValid) {
         this.monitoring.warn('Cashfree signature mismatch', {
-          context: 'CashfreeProvider.verifyWebhookSignature',
+          // context: 'CashfreeProvider.verifyWebhookSignature',
           data: {
             expected: expected,
             received: signature,
