@@ -26,7 +26,7 @@ const AppDataSource = new DataSource({
   password: process.env.POSTGRES_PASSWORD || 'root',
   database: process.env.POSTGRES_DB || 'onepe_dev',
   ssl: process.env.POSTGRES_SSL === 'true',
-  synchronize: true, // Always false for production
+  synchronize: false, // Always false for production
   logging: process.env.NODE_ENV === 'development' ? ['query', 'error'] : ['error'],
   // entities: [
   //   User,
