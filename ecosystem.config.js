@@ -6,8 +6,8 @@ module.exports = {
       args: 'dist/apps/api/main.js',
       exec_mode: 'fork',
       env: {
-        NODE_ENV: 'production',
-        PORT: 3000,
+        NODE_ENV: 'development',
+        PORT: 4000,
         SERVICE: 'api',
       },
     },
@@ -17,8 +17,8 @@ module.exports = {
       args: 'dist/apps/notification/main.js',
       exec_mode: 'fork',
       env: {
-        NODE_ENV: 'production',
-        PORT: 3001,
+        NODE_ENV: 'development',
+        PORT: 4001,
         SERVICE: 'notification',
       },
     },

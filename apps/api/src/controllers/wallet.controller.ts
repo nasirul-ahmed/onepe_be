@@ -57,14 +57,20 @@ export class WalletController {
 
     const referenceId = generateUUid();
 
-    const response = await this.paymentsService.createOrder({
+    const payload = {
       referenceId,
       userId,
       amount,
       gateway: PaymentGateway.CASHFREE, // dynamic later
       currency: Currency.INR,
       description: 'Wallet top-up',
-    });
+    };
+
+    if (payload.gateway === PaymentGateway.CASHFREE) {
+      payload['phoneNumber'] = req.user.phone;
+    }
+
+    const response = await this.paymentsService.createOrder(payload);
 
     return {
       ...response,

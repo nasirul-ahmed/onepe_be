@@ -23,7 +23,6 @@ export class JwtMiddleware implements NestMiddleware {
     try {
       const token = this.getTokenFromHeader(req);
 
-      console.log('token', token);
       if (token) {
         if (req.header['internal-only']) {
           // const internalSecret = this.internalConfigService.getInternalSecret();
