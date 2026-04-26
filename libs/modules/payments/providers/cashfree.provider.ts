@@ -35,7 +35,7 @@ export class CashfreeProvider extends BasePaymentProvider {
         order_id: createPaymentDto.transactionId, // Using your ID as Cashfree's Order ID
         customer_details: {
           customer_id: createPaymentDto.userId,
-          customer_phone: createPaymentDto.customerPhone, // Cashfree requires phone
+          customer_phone: createPaymentDto.phone, // Cashfree requires phone
           customer_email: createPaymentDto.customerEmail,
         },
         order_meta: {

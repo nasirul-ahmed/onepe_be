@@ -14,6 +14,7 @@ export interface CreatePayment {
   webhookUrl?: string;
   customerPhone?: string;
   customerEmail?: string;
+  phone?: string;
 }
 export interface CreateOrderResult {
   key: string;

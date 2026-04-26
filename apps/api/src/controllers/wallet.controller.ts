@@ -67,7 +67,7 @@ export class WalletController {
     };
 
     if (payload.gateway === PaymentGateway.CASHFREE) {
-      payload['phoneNumber'] = req.user.phone;
+      payload['phone'] = req.user.phone;
     }
 
     const response = await this.paymentsService.createOrder(payload);
