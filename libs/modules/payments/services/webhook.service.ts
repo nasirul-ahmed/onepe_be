@@ -1,10 +1,14 @@
+import { MonitoringService } from '@monitoring';
 import { Body, Controller, Headers, Post, RawBodyRequest, Req } from '@nestjs/common';
 import { PaymentGateway } from '@shared/enums/payment.enum';
 import { PaymentsService } from './payments.service';
 
 @Controller('webhook')
 export class WebhookController {
-  constructor(private readonly paymentService: PaymentsService) {}
+  constructor(
+    private readonly monitoring: MonitoringService,
+    private readonly paymentService: PaymentsService,
+  ) {}
 
   @Post('razorpay')
   async razorpay(
@@ -12,9 +16,14 @@ export class WebhookController {
     @Body() payload: unknown,
     @Req() req: RawBodyRequest<Request>,
   ): Promise<void> {
-    console.log('Raw body length:', req.rawBody?.length);
-    console.log('Signature:', signature);
-    console.log('Webhook received');
+    this.monitoring.debug('Cashfree webhook received', {
+      context: 'WebhookController.cashfree',
+      data: {
+        hasRawBody: !!req.rawBody,
+        rawBodyLength: req.rawBody?.length,
+        hasSignature: !!signature,
+      },
+    });
 
     await this.paymentService.handleWebhook(PaymentGateway.RAZORPAY, signature, req.rawBody, payload);
   }
@@ -26,6 +35,15 @@ export class WebhookController {
     @Body() payload: unknown,
     @Req() req: RawBodyRequest<Request>,
   ): Promise<void> {
+    this.monitoring.debug('Cashfree webhook received', {
+      context: 'WebhookController.cashfree',
+      data: {
+        hasRawBody: !!req.rawBody,
+        rawBodyLength: req.rawBody?.length,
+        hasSignature: !!signature,
+        hasTimestamp: !!timestamp,
+      },
+    });
     await this.paymentService.handleWebhook(PaymentGateway.CASHFREE, signature, req.rawBody, payload, timestamp);
   }
 }
