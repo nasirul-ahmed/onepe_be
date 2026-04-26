@@ -39,3 +39,5 @@ export interface IPaymentProvider {
   verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>, timestamp?: string): boolean;
   processWebhook(payload: unknown): WebhookResult;
 }
+
+

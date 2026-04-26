@@ -1,6 +1,7 @@
 import { AppConfigService } from '@configuration/app';
 import { PaymentsConfigService } from '@configuration/payments';
 import { Injectable } from '@nestjs/common';
+import { CashfreeWebhookEvent } from '@shared/enums/cashfree.enum';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { Currency } from '@shared/enums/wallet.enum';
 import { Cashfree, CFEnvironment } from 'cashfree-pg';
@@ -110,23 +111,35 @@ export class CashfreeProvider extends BasePaymentProvider {
   }
 
   processWebhook(payload: any): WebhookResult {
-    console.log("webhook raw payload from cashfree", payload);
     const { data, type } = payload;
-    const order = data.order;
-    const payment = data.payment;
-
-    const statusMap: Record<string, PaymentStatus> = {
-      PAYMENT_SUCCESS: PaymentStatus.SUCCESS,
-      PAYMENT_FAILED: PaymentStatus.FAILED,
-      PAYMENT_USER_DROPPED: PaymentStatus.FAILED,
-      PAYMENT_REFUND: PaymentStatus.REFUNDED,
-    };
 
     return {
-      gatewayPaymentId: payment.cf_payment_id.toString(),
-      gatewayOrderId: order.order_id,
-      amount: payment.payment_amount,
-      status: statusMap[type] ?? PaymentStatus.FAILED,
+      gatewayPaymentId: data.payment.cf_payment_id.toString(),
+      gatewayOrderId: data.order.order_id,
+      amount: data.payment.payment_amount,
+      status: this.mapWebhookEventToStatus(type),
     };
+  }
+
+  private mapWebhookEventToStatus(eventType: string): PaymentStatus {
+    // TODO: in future we may need to add more events types/status
+    const statusMap: Record<CashfreeWebhookEvent, PaymentStatus> = {
+      [CashfreeWebhookEvent.PAYMENT_SUCCESS]: PaymentStatus.SUCCESS,
+      [CashfreeWebhookEvent.PAYMENT_FAILED]: PaymentStatus.FAILED,
+      [CashfreeWebhookEvent.PAYMENT_USER_DROPPED]: PaymentStatus.FAILED,
+      [CashfreeWebhookEvent.PAYMENT_REFUND]: PaymentStatus.REFUNDED,
+    };
+
+    const status = statusMap[eventType as CashfreeWebhookEvent];
+
+    if (!status) {
+      this.monitoring.warn('Unknown Cashfree webhook event type', {
+        context: 'CashfreeProvider.mapWebhookEventToStatus',
+        data: { eventType },
+      });
+      return PaymentStatus.FAILED;
+    }
+
+    return status;
   }
 }

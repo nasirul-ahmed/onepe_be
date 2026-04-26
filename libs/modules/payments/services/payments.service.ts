@@ -117,16 +117,17 @@ export class PaymentsService {
       }
     }
 
-    
     const result = provider.processWebhook(payload);
-    
-    console.log("webhook result", result);
-    
+
+    console.log('webhook result', result);
+
     if (result.status !== PaymentStatus.SUCCESS) return;
 
     const payment = await this.walletTopupRespository.findOne({
       where: { gatewayOrderId: result.gatewayOrderId },
     });
+
+    console.log('repository wallet_topups', payment);
 
     if (!payment) {
       this.monitoring.warn('Webhook for unknown order', {
@@ -146,6 +147,9 @@ export class PaymentsService {
     }
 
     // 6. Credit wallet + mark payment success — single Postgres transaction
+
+    console.log('Crediting wallet + marking payment success — starting single Postgres transaction');
+
     await this.dataSource.transaction(async (em) => {
       await em.update(WalletTopups, payment.id, {
         status: PaymentStatus.SUCCESS,
@@ -167,6 +171,8 @@ export class PaymentsService {
     }
 
     // 7. Notify user — outside transaction, non-critical
+
+    console.log("completed transation commit!!! sending notification to user")
     await this.notificationQueue.add('single-notification', {
       type: NotificationJobType.SINGLE,
       payload: {
