@@ -22,6 +22,7 @@ export interface CreateOrderResult {
   amount: number | string;
   currency: string;
   gatewayResponse: Record<string, unknown>;
+  paymentSessionId?: string;
 }
 
 export interface WebhookResult {

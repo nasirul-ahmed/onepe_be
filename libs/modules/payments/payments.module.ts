@@ -12,12 +12,14 @@ import { CashfreeProvider } from './providers/cashfree.provider';
 import { RazorpayProvider } from './providers/razorpay.provider';
 import { PaymentsService } from './services/payments.service';
 import { WebhookController } from './services/webhook.service';
+import { AppConfigModule } from '@configuration/app';
 @Module({
   imports: [
     TypeOrmModule.forFeature([WalletTopups]),
     BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG),
     CacheModule,
     MonitoringModule,
+    AppConfigModule,
     PaymentsConfigModule,
     WalletModule,
   ],

@@ -16,6 +16,11 @@ import { DataSource, Repository } from 'typeorm';
 import { PaymentProviderFactory } from '../factories/payment-provider.factory';
 import { CreateOrderResult, CreatePayment } from '../interfaces/payment-provider.interface';
 
+export interface CreateOrderResponse extends CreateOrderResult {
+  topupId?: string;
+  gateway?: PaymentGateway;
+  paymentSessionId?: string;
+}
 @Injectable()
 export class PaymentsService {
   constructor(
@@ -26,12 +31,10 @@ export class PaymentsService {
     @InjectQueue(NOTIFICATION_QUEUE) private readonly notificationQueue: Queue,
     @InjectRepository(WalletTopups) private readonly walletTopupRespository: Repository<WalletTopups>,
   ) {
-    console.log(this.dataSource.entityMetadatas.map((e) => e.name));
+    // console.log(this.dataSource.entityMetadatas.map((e) => e.name));
   }
 
-  async createOrder(
-    createPaymentDto: CreatePayment,
-  ): Promise<Omit<CreateOrderResult, 'gatewayResponse'> & { topupId: string; gateway: PaymentGateway; key: string }> {
+  async createOrder(createPaymentDto: CreatePayment): Promise<CreateOrderResponse> {
     const provider = this.providerFactory.get(createPaymentDto.gateway);
 
     const result = await provider.createOrder(createPaymentDto);
@@ -54,21 +57,25 @@ export class PaymentsService {
     this.monitoring.info('Payment order created', {
       context: 'WalletLoadService.createOrder',
       data: {
-        topupId: payment.id,
+        topupId: payment?.id,
         userId: createPaymentDto.userId,
         gateway: createPaymentDto.gateway,
         amount: createPaymentDto.amount,
+        paymentSessionId: result?.paymentSessionId
       },
     });
 
     delete result.gatewayResponse;
 
-    return {
+    const returnData: CreateOrderResponse = {
+      ...result,
       amount: newAmount,
       topupId: payment.id,
       gateway: createPaymentDto.gateway,
-      ...result,
+      paymentSessionId: result.paymentSessionId,
     };
+
+    return returnData;
   }
 
   // Other methods (getPayment, listPayments, processRefund, etc.) would follow a similar pattern

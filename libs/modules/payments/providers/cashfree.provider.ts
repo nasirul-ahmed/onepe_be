@@ -32,7 +32,7 @@ export class CashfreeProvider extends BasePaymentProvider {
       const request = {
         order_amount: createPaymentDto.amount,
         order_currency: createPaymentDto.currency || Currency.INR,
-        order_id: createPaymentDto.transactionId, // Using your ID as Cashfree's Order ID
+        order_id: createPaymentDto.referenceId,
         customer_details: {
           customer_id: createPaymentDto.userId,
           customer_phone: createPaymentDto.phone, // Cashfree requires phone
@@ -46,9 +46,9 @@ export class CashfreeProvider extends BasePaymentProvider {
       const response = await this.client.PGCreateOrder(request);
       const order = response.data;
 
-      this.monitoringService.info('Cashfree payment order created', {
+      this.monitoringService.info('Cashfree payment order created, provider response ===>', {
         context: 'CashfreeProvider.createOrder',
-        data: { orderId: order.cf_order_id, transactionId: createPaymentDto.transactionId },
+        data: { ...order },
       });
 
       // return order as T;

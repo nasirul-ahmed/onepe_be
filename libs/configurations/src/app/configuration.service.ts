@@ -24,6 +24,6 @@ export class AppConfigService {
   }
 
   get frontedBaseURL(): string {
-    return this.configService.get<string>('app.fe_baseURL')
+    return this.configService.get<string>('app.feBaseURL')
   }
 }

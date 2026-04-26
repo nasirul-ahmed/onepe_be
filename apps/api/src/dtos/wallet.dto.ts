@@ -8,10 +8,11 @@ export class ReserveDto {
 }
 
 export interface InitiateTopupResponseDto {
-  topupId: string;
-  gateway: string;
-  key: string;
-  gatewayOrderId: string;
-  amount: number;
-  currency: Currency;
+  topupId?: string;
+  gateway?: string;
+  key?: string;
+  gatewayOrderId?: string;
+  amount?: number;
+  currency?: Currency;
+  paymentSessionId?: string;
 }
