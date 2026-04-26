@@ -22,9 +22,10 @@ export class WebhookController {
   @Post('cashfree')
   async cashfree(
     @Headers('x-webhook-signature') signature: string,
+    @Headers('x-webhook-timestamp') timestamp: string,
     @Body() payload: unknown,
     @Req() req: RawBodyRequest<Request>,
   ): Promise<void> {
-    await this.paymentService.handleWebhook(PaymentGateway.CASHFREE, signature, req.rawBody, payload);
+    await this.paymentService.handleWebhook(PaymentGateway.CASHFREE, signature, req.rawBody, payload, timestamp);
   }
 }

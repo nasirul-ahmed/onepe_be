@@ -61,7 +61,7 @@ export class WalletController {
       referenceId,
       userId,
       amount,
-      gateway: PaymentGateway.RAZORPAY, // dynamic later
+      gateway: PaymentGateway.CASHFREE, // dynamic later
       currency: Currency.INR,
       description: 'Wallet top-up',
     });

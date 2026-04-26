@@ -9,7 +9,7 @@ export abstract class BasePaymentProvider implements IPaymentProvider {
   abstract readonly gateway: PaymentGateway;
 
   abstract createOrder(createPaymentDto: CreatePayment): Promise<CreateOrderResult>;
-  abstract verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>): boolean;
+  abstract verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>, timestamp?: string): boolean;
   abstract processWebhook(webhookData: unknown): WebhookResult;
 
   protected hmac(secret: string, data: Buffer<ArrayBufferLike> | string, digest: 'hex' | 'base64' = 'hex'): string {

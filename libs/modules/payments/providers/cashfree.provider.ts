@@ -1,6 +1,8 @@
+import { AppConfigService } from '@configuration/app';
 import { PaymentsConfigService } from '@configuration/payments';
 import { Injectable } from '@nestjs/common';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
+import { Currency } from '@shared/enums/wallet.enum';
 import { Cashfree, CFEnvironment } from 'cashfree-pg';
 import dayjs from 'dayjs';
 import { MonitoringService } from '../../monitoring';
@@ -13,6 +15,7 @@ export class CashfreeProvider extends BasePaymentProvider {
   private readonly client: Cashfree;
 
   constructor(
+    private readonly appConfig: AppConfigService,
     private readonly configService: PaymentsConfigService,
     private readonly monitoringService: MonitoringService,
   ) {
@@ -28,15 +31,15 @@ export class CashfreeProvider extends BasePaymentProvider {
     try {
       const request = {
         order_amount: createPaymentDto.amount,
-        order_currency: createPaymentDto.currency || 'INR',
+        order_currency: createPaymentDto.currency || Currency.INR,
         order_id: createPaymentDto.transactionId, // Using your ID as Cashfree's Order ID
         customer_details: {
           customer_id: createPaymentDto.userId,
-          customer_phone: createPaymentDto.customerPhone || '9999999999', // Cashfree requires phone
-          customer_email: createPaymentDto.customerEmail || 'test@example.com',
+          customer_phone: createPaymentDto.customerPhone, // Cashfree requires phone
+          customer_email: createPaymentDto.customerEmail,
         },
         order_meta: {
-          return_url: `${this.configService.cashfree.baseUrl}/payment/verify?order_id={order_id}`,
+          return_url: `${this.appConfig.frontedBaseURL}/home/verify?order_id={order_id}`, // TODO: need to update url match with frontend url
         },
       };
 
@@ -44,18 +47,27 @@ export class CashfreeProvider extends BasePaymentProvider {
       const order = response.data;
 
       this.monitoringService.info('Cashfree payment order created', {
-        context: 'CashfreeProvider',
+        context: 'CashfreeProvider.createOrder',
         data: { orderId: order.cf_order_id, transactionId: createPaymentDto.transactionId },
       });
 
-      return order as T;
+      // return order as T;
+
+      return {
+        gatewayOrderId: order.order_id, // Cashfree uses order_id
+        amount: createPaymentDto.amount,
+        currency: order.order_currency,
+        paymentSessionId: order.payment_session_id, // what frontend needs for checkout
+        gatewayResponse: order,
+      } as T;
     } catch (error: any) {
+      const _error: any = error?.response?.data || error.response?.data?.message || error.message;
       this.monitoringService.error('Failed to create Cashfree order', {
-        context: 'CashfreeProvider',
-        error: error.response?.data?.message || error.message,
+        context: 'CashfreeProvider.createOrder',
+        error: _error,
         data: { transactionId: createPaymentDto.transactionId },
       });
-      throw error;
+      throw _error;
     }
   }
 
@@ -73,15 +85,22 @@ export class CashfreeProvider extends BasePaymentProvider {
   }
 
   processWebhook(payload: any): WebhookResult {
-    const { data } = payload;
+    const { data, type } = payload;
     const order = data.order;
     const payment = data.payment;
+
+    const statusMap: Record<string, PaymentStatus> = {
+      PAYMENT_SUCCESS: PaymentStatus.SUCCESS,
+      PAYMENT_FAILED: PaymentStatus.FAILED,
+      PAYMENT_USER_DROPPED: PaymentStatus.FAILED,
+      PAYMENT_REFUND: PaymentStatus.REFUNDED,
+    };
 
     return {
       gatewayPaymentId: payment.cf_payment_id.toString(),
       gatewayOrderId: order.order_id,
       amount: payment.payment_amount,
-      status: payment.payment_status === 'SUCCESS' ? PaymentStatus.SUCCESS : PaymentStatus.FAILED,
+      status: statusMap[type] ?? PaymentStatus.FAILED,
     };
   }
 }

@@ -22,4 +22,8 @@ export class AppConfigService {
   get isProd(): boolean {
     return this.env === 'production';
   }
+
+  get frontedBaseURL(): string {
+    return this.configService.get<string>('app.fe_baseURL')
+  }
 }

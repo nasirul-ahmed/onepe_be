@@ -31,9 +31,7 @@ export class PaymentsService {
 
   async createOrder(
     createPaymentDto: CreatePayment,
-  ): Promise<
-    Omit<CreateOrderResult, 'gatewayResponse'> & { topupId: string; gateway: PaymentGateway; key: string }
-  > {
+  ): Promise<Omit<CreateOrderResult, 'gatewayResponse'> & { topupId: string; gateway: PaymentGateway; key: string }> {
     const provider = this.providerFactory.get(createPaymentDto.gateway);
 
     const result = await provider.createOrder(createPaymentDto);
@@ -74,10 +72,16 @@ export class PaymentsService {
   }
 
   // Other methods (getPayment, listPayments, processRefund, etc.) would follow a similar pattern
-  async handleWebhook(gateway: PaymentGateway, signature: string, rawBody: Buffer<ArrayBufferLike>, payload: unknown) {
+  async handleWebhook(
+    gateway: PaymentGateway,
+    signature: string,
+    rawBody: Buffer<ArrayBufferLike>,
+    payload: unknown,
+    timestamp?: string,
+  ) {
     const provider = this.providerFactory.get(gateway);
 
-    if (!provider.verifyWebhookSignature(signature, rawBody)) {
+    if (!provider.verifyWebhookSignature(signature, rawBody, timestamp)) {
       this.monitoring.warn('Invalid webhook signature', {
         context: 'PaymentsService.handleWebhook',
         data: { gateway },
@@ -138,7 +142,7 @@ export class PaymentsService {
         channel: NotificationChannel.PUSH,
         category: NotificationCategory.WALLET,
         title: 'Wallet Credited',
-        content: `Your wallet has been credited with ₹${payment.amount}. Ennjoy `,
+        content: `Your wallet has been credited with ₹${payment.amount}.`,
       } as NotificationPayload,
     });
 
