@@ -32,6 +32,7 @@ export class WebhookController {
   async cashfree(
     @Headers('x-webhook-signature') signature: string,
     @Headers('x-webhook-timestamp') timestamp: string,
+    @Headers('x-idempotency-key') idempotencyKey: string,
     @Body() payload: unknown,
     @Req() req: RawBodyRequest<Request>,
   ): Promise<void> {
@@ -44,6 +45,6 @@ export class WebhookController {
         hasTimestamp: !!timestamp,
       },
     });
-    await this.paymentService.handleWebhook(PaymentGateway.CASHFREE, signature, req.rawBody, payload, timestamp);
+    await this.paymentService.handleWebhook(PaymentGateway.CASHFREE, signature, req.rawBody, payload, timestamp, idempotencyKey);
   }
 }

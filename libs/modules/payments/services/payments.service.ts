@@ -1,3 +1,4 @@
+import { CacheService } from '@modules/cache/cache.service';
 import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
 import { MonitoringService } from '@modules/monitoring';
 import { WalletService } from '@modules/wallet/wallet.service';
@@ -27,6 +28,7 @@ export class PaymentsService {
     private readonly dataSource: DataSource,
     private readonly walletService: WalletService,
     private readonly monitoring: MonitoringService,
+    private readonly cacheService: CacheService,
     private readonly providerFactory: PaymentProviderFactory,
     @InjectQueue(NOTIFICATION_QUEUE) private readonly notificationQueue: Queue,
     @InjectRepository(WalletTopups) private readonly walletTopupRespository: Repository<WalletTopups>,
@@ -61,7 +63,7 @@ export class PaymentsService {
         userId: createPaymentDto.userId,
         gateway: createPaymentDto.gateway,
         amount: createPaymentDto.amount,
-        paymentSessionId: result?.paymentSessionId
+        paymentSessionId: result?.paymentSessionId,
       },
     });
 
@@ -85,7 +87,8 @@ export class PaymentsService {
     rawBody: Buffer<ArrayBufferLike>,
     payload: unknown,
     timestamp?: string,
-  ) {
+    idempotencyKey?: string,
+  ): Promise<void> {
     const provider = this.providerFactory.get(gateway);
 
     if (!provider.verifyWebhookSignature(signature, rawBody, timestamp)) {
@@ -98,6 +101,20 @@ export class PaymentsService {
         code: ErrorCodes.INTERNAL_SERVER_ERROR,
         public: { message: 'Invalid webhook signature' },
       });
+    }
+
+    // Redis level idempotency only (it now work only for cashfree, TODO: later we check for razorpay too)
+    if (idempotencyKey) {
+      const redisKey = `webhook:processed:${gateway}:${idempotencyKey}`;
+      const alreadyProcessed = await this.cacheService.getCache(redisKey);
+
+      if (alreadyProcessed) {
+        this.monitoring.info('Duplicate webhook ignored via idempotency key', {
+          context: 'PaymentsService.handleWebhook',
+          data: { gateway, idempotencyKey },
+        });
+        return; // return 200 — Cashfree won't retry again
+      }
     }
 
     const result = provider.processWebhook(payload);
@@ -140,6 +157,11 @@ export class PaymentsService {
         idempotencyKey: `load:${payment.id}`,
       });
     });
+
+    if (idempotencyKey) {
+      const redisKey = `webhook:processed:${gateway}:${idempotencyKey}`;
+      await this.cacheService.setCache({ key: redisKey, data: '1', expire: 72 * 60 * 60 });
+    }
 
     // 7. Notify user — outside transaction, non-critical
     await this.notificationQueue.add('single-notification', {

@@ -4,7 +4,6 @@ import { Injectable } from '@nestjs/common';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { Currency } from '@shared/enums/wallet.enum';
 import { Cashfree, CFEnvironment } from 'cashfree-pg';
-import dayjs from 'dayjs';
 import { MonitoringService } from '../../monitoring';
 import { CreatePayment, WebhookResult } from '../interfaces/payment-provider.interface';
 import { BasePaymentProvider } from './base.provider';
@@ -17,7 +16,7 @@ export class CashfreeProvider extends BasePaymentProvider {
   constructor(
     private readonly appConfig: AppConfigService,
     private readonly configService: PaymentsConfigService,
-    private readonly monitoringService: MonitoringService,
+    private readonly monitoring: MonitoringService,
   ) {
     super();
 
@@ -46,7 +45,7 @@ export class CashfreeProvider extends BasePaymentProvider {
       const response = await this.client.PGCreateOrder(request);
       const order = response.data;
 
-      this.monitoringService.info('Cashfree payment order created, provider response ===>', {
+      this.monitoring.info('Cashfree payment order created, provider response ===>', {
         context: 'CashfreeProvider.createOrder',
         data: { ...order },
       });
@@ -62,7 +61,7 @@ export class CashfreeProvider extends BasePaymentProvider {
       } as T;
     } catch (error: any) {
       const _error: any = error?.response?.data || error.response?.data?.message || error.message;
-      this.monitoringService.error('Failed to create Cashfree order', {
+      this.monitoring.error('Failed to create Cashfree order', {
         context: 'CashfreeProvider.createOrder',
         error: _error,
         data: { transactionId: createPaymentDto.transactionId },
@@ -72,13 +71,39 @@ export class CashfreeProvider extends BasePaymentProvider {
   }
 
   verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>, timestamp?: string): boolean {
+    if (!timestamp) {
+      this.monitoring.warn('Cashfree webhook missing timestamp', {
+        context: 'CashfreeProvider.verifyWebhookSignature',
+      });
+      return false;
+    }
+
     try {
-      this.client.PGVerifyWebhookSignature(
-        signature,
-        rawBody.toString(),
-        timestamp ? `${dayjs(timestamp).unix()}` : `${dayjs().unix()}`,
-      );
-      return true;
+      // this.client.PGVerifyWebhookSignature(
+      //   signature,
+      //   rawBody.toString(),
+      //   timestamp ? `${dayjs(timestamp).unix()}` : `${dayjs().unix()}`,
+      // );
+
+      const signedData = timestamp + rawBody.toString('utf8');
+
+      const expected = this.hmac(this.configService.cashfree.secretKey, signedData, 'base64');
+
+      const isValid = this.safeCompare(expected, signature);
+
+      if (!isValid) {
+        this.monitoring.warn('Cashfree signature mismatch', {
+          context: 'CashfreeProvider.verifyWebhookSignature',
+          data: {
+            expected: expected,
+            received: signature,
+            timestamp,
+            rawBodyLength: rawBody.length,
+          },
+        });
+      }
+
+      return isValid;
     } catch (err) {
       return false;
     }
