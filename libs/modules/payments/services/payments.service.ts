@@ -57,7 +57,7 @@ export class PaymentsService {
     );
 
     this.monitoring.info('Payment order created', {
-      // context: 'WalletLoadService.createOrder',
+      context: 'WalletLoadService.createOrder',
       data: {
         topupId: payment?.id,
         userId: createPaymentDto.userId,
@@ -93,7 +93,7 @@ export class PaymentsService {
 
     if (!provider.verifyWebhookSignature(signature, rawBody, timestamp)) {
       this.monitoring.warn('Invalid webhook signature', {
-        // context: 'PaymentsService.handleWebhook',
+        context: 'PaymentsService.handleWebhook',
         data: { gateway },
       });
       throw new NotValidServerError({
@@ -110,7 +110,7 @@ export class PaymentsService {
 
       if (alreadyProcessed) {
         this.monitoring.info('Duplicate webhook ignored via idempotency key', {
-          // context: 'PaymentsService.handleWebhook',
+          context: 'PaymentsService.handleWebhook',
           data: { gateway, idempotencyKey },
         });
         return; // return 200 — Cashfree won't retry again
@@ -119,7 +119,7 @@ export class PaymentsService {
 
     const result = provider.processWebhook(payload);
 
-    console.log('webhook result', result);
+    // console.log('webhook result', result);
 
     if (result.status !== PaymentStatus.SUCCESS) return;
 
@@ -131,7 +131,7 @@ export class PaymentsService {
 
     if (!payment) {
       this.monitoring.warn('Webhook for unknown order', {
-        // context: 'WalletLoadService.handleWebhook',
+        context: 'WalletLoadService.handleWebhook',
         data: { gatewayOrderId: result.gatewayOrderId },
       });
       return;
@@ -140,7 +140,7 @@ export class PaymentsService {
     // 5. Idempotency — already processed
     if (payment.status === PaymentStatus.SUCCESS) {
       this.monitoring.info('Duplicate webhook ignored', {
-        // context: 'WalletLoadService.handleWebhook',
+        context: 'WalletLoadService.handleWebhook',
         data: { paymentId: payment.id },
       });
       return;
@@ -148,7 +148,7 @@ export class PaymentsService {
 
     // 6. Credit wallet + mark payment success — single Postgres transaction
 
-    console.log('Crediting wallet + marking payment success — starting single Postgres transaction');
+    // console.log('Crediting wallet + marking payment success — starting single Postgres transaction');
 
     await this.dataSource.transaction(async (em) => {
       await em.update(WalletTopups, payment.id, {
@@ -172,7 +172,7 @@ export class PaymentsService {
 
     // 7. Notify user — outside transaction, non-critical
 
-    console.log("completed transation commit!!! sending notification to user")
+    console.log('completed transation commit!!! sending notification to user');
     await this.notificationQueue.add('single-notification', {
       type: NotificationJobType.SINGLE,
       payload: {
@@ -185,7 +185,7 @@ export class PaymentsService {
     });
 
     this.monitoring.info('Wallet credited via payment webhook', {
-      // context: 'WalletLoadService.handleWebhook',
+      context: 'WalletLoadService.handleWebhook',
       data: { paymentId: payment.id, userId: payment.userId, amount: payment.amount },
     });
   }

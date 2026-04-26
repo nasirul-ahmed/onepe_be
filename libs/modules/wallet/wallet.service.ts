@@ -1,8 +1,8 @@
-import { Inject, Injectable, forwardRef } from '@nestjs/common';
+import { DatabaseService, Paginated, SortDir } from '@modules/database/database.service';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { LockType } from '@shared/constants/lock-types';
-import { PaginatedResponseDto } from '@shared/dtos/pagination.dto';
 import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
 import { Currency, WalletStatus } from '@shared/enums/wallet.enum';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
@@ -14,7 +14,6 @@ import { User } from '../database/entities/user.entity';
 import { LedgerEntryType } from '../database/entities/wallet-ledger.entity';
 import { Wallet } from '../database/entities/wallet.entity';
 import { MonitoringService } from '../monitoring';
-import { TransactionsService } from '../transactions/transactions.service';
 import { WalletLedgerService } from './wallet-ledger.service';
 
 export interface ReserveBalanceResult {
@@ -37,6 +36,7 @@ export class WalletService {
     private dataSource: DataSource,
     private cacheService: CacheService,
     private ledgerService: WalletLedgerService,
+    private readonly db: DatabaseService,
     @InjectRepository(Wallet) private readonly walletRepository: Repository<Wallet>,
     @InjectRepository(Transaction) private readonly transactionRepository: Repository<Transaction>,
   ) {}
@@ -75,25 +75,36 @@ export class WalletService {
     return wallet;
   }
 
-  async getTransactions(userId: string, page = 1, limit = 10): Promise<PaginatedResponseDto<Transaction>> {
-    const [transactions, total] = await this.transactionRepository.findAndCount({
-      where: { user: { id: userId } },
-      order: { createdAt: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+  async getTransactions(userId: string, page = 1, limit = 10): Promise<Paginated<Transaction>> {
+    // const [transactions, total] = await this.transactionRepository.findAndCount({
+    //   where: { user: { id: userId } },
+    //   order: { createdAt: 'DESC' },
+    //   skip: (page - 1) * limit,
+    //   take: limit,
+    // });
 
-    return {
-      data: transactions,
-      meta: {
-        page,
-        limit,
-        total,
-        pages: Math.ceil(total / limit),
-        hasPrevious: page > 1,
-        hasNext: page < Math.ceil(total / limit),
+    // return {
+    //   data: transactions,
+    //   meta: {
+    //     page,
+    //     limit,
+    //     total,
+    //     pages: Math.ceil(total / limit),
+    //     hasPrevious: page > 1,
+    //     hasNext: page < Math.ceil(total / limit),
+    //   },
+    // };
+
+    return this.db.getPaginatedData(
+      this.transactionRepository,
+      {
+        limit: limit ?? 20,
+        pageNo: page ?? 1,
+        sortKey: 'createdAt',
+        sortDir: SortDir.DESC,
       },
-    };
+      { userId: userId },
+    );
   }
 
   /**

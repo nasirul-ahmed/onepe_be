@@ -1,12 +1,14 @@
 import { PaymentsService } from '@modules/payments/services/payments.service';
+import { WalletLedgerService } from '@modules/wallet/wallet-ledger.service';
 import { WalletService } from '@modules/wallet/wallet.service';
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { ErrorCodes } from '@shared/constants';
+import { PaginationRequestDto } from '@shared/dtos/pagination-request.dto';
 import { PaymentGateway } from '@shared/enums/payment.enum';
 import { Currency } from '@shared/enums/wallet.enum';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { AuthGuard } from '@shared/guards/auth.guard';
-import { generateUUid, timer } from '@shared/helpers/utils';
+import { generateUUid } from '@shared/helpers/utils';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 import { InitiateTopupResponseDto, ReserveDto } from '../dtos/wallet.dto';
 
@@ -15,12 +17,12 @@ import { InitiateTopupResponseDto, ReserveDto } from '../dtos/wallet.dto';
 export class WalletController {
   constructor(
     private readonly walletService: WalletService,
+    private readonly ledgerService: WalletLedgerService,
     private readonly paymentsService: PaymentsService,
   ) {}
 
   @Get('balance')
   async getWalletBalance(@Req() req: AuthenticatedRequest) {
-    await timer(5000);
     return this.walletService.getWalletBalance(req.user.id);
   }
 
@@ -30,11 +32,8 @@ export class WalletController {
     return this.walletService.reserveBalance(userId, body.amount, body.transactionId, body.description);
   }
 
-  @Post('transactions')
-  async getTransactionHistory(
-    @Req() req: AuthenticatedRequest,
-    @Body() body: { userId: string; page?: number; limit?: number },
-  ) {
+  @Post('trasaction-history')
+  async getHistory(@Req() req: AuthenticatedRequest, @Body() body: PaginationRequestDto) {
     const userId = req.user?.id;
     return this.walletService.getTransactions(userId, body.page, body.limit);
   }

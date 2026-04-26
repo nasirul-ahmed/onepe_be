@@ -8,6 +8,7 @@ import { MonitoringModule } from '../monitoring/monitoring.module';
 import { TransactionsModule } from '../transactions/transactions.module';
 import { WalletLedgerService } from './wallet-ledger.service';
 import { WalletService } from './wallet.service';
+import { DatabaseModule } from '@modules/database';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { WalletService } from './wallet.service';
     CacheModule,
     MonitoringModule,
     forwardRef(() => TransactionsModule),
+    DatabaseModule
   ],
   providers: [WalletService, WalletLedgerService],
   exports: [WalletService, WalletLedgerService],

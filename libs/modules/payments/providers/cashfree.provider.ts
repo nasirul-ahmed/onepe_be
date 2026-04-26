@@ -74,7 +74,7 @@ export class CashfreeProvider extends BasePaymentProvider {
   verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>, timestamp?: string): boolean {
     if (!timestamp) {
       this.monitoring.warn('Cashfree webhook missing timestamp', {
-        // context: 'CashfreeProvider.verifyWebhookSignature',
+        context: 'CashfreeProvider.verifyWebhookSignature',
       });
       return false;
     }
