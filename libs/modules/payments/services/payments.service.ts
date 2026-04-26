@@ -117,8 +117,11 @@ export class PaymentsService {
       }
     }
 
+    
     const result = provider.processWebhook(payload);
-
+    
+    console.log("webhook result", result);
+    
     if (result.status !== PaymentStatus.SUCCESS) return;
 
     const payment = await this.walletTopupRespository.findOne({

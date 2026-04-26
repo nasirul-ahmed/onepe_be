@@ -110,6 +110,7 @@ export class CashfreeProvider extends BasePaymentProvider {
   }
 
   processWebhook(payload: any): WebhookResult {
+    console.log("webhook raw payload from cashfree", payload);
     const { data, type } = payload;
     const order = data.order;
     const payment = data.payment;
