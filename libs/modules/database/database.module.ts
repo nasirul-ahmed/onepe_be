@@ -4,15 +4,16 @@ import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DatabaseService } from './database.service';
+import { Banner } from './entities/banner.entity';
+import { NotificationPreference } from './entities/notification-preference.entity';
 import { Notification } from './entities/notification.entity';
 import { OTP } from './entities/otp.entity';
 import { Transaction } from './entities/transaction.entity';
 import { UserDevice } from './entities/user-devices.entity';
 import { User } from './entities/user.entity';
-import { Wallet } from './entities/wallet.entity';
 import { WalletLedger } from './entities/wallet-ledger.entity';
-import { NotificationPreference } from './entities/notification-preference.entity';
 import { WalletTopups } from './entities/wallet-topups.entity';
+import { Wallet } from './entities/wallet.entity';
 
 @Global()
 @Module({
@@ -35,7 +36,18 @@ import { WalletTopups } from './entities/wallet-topups.entity';
         return {
           ...config.postgres,
           type: 'postgres' as const,
-          entities: [User, OTP, Wallet, WalletLedger, Transaction, UserDevice, Notification, NotificationPreference, WalletTopups],
+          entities: [
+            User,
+            OTP,
+            Wallet,
+            WalletLedger,
+            Transaction,
+            UserDevice,
+            Notification,
+            NotificationPreference,
+            WalletTopups,
+            Banner,
+          ],
           migrationsRun: config.postgres.migrationsRun,
           migrationsTableName: config.postgres.migrationsTableName,
           migrations: [__dirname + '/migrations/*.{ts,js}'],
