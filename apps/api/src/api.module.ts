@@ -9,10 +9,11 @@ import { AuthController } from './controllers/auth.controller';
 import { UserController } from './controllers/user.controller';
 import { WalletController } from './controllers/wallet.controller';
 import { PaymentsModule } from '@modules/payments/payments.module';
+import { BannerController } from './controllers/banner.controller';
 
 @Module({
   imports: [AuthModule, UsersModule, WalletModule, PaymentsModule, BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG)],
-  controllers: [AuthController, UserController, WalletController],
+  controllers: [AuthController, UserController, WalletController, BannerController],
   providers: [],
 })
 export class ApiModule implements NestModule {

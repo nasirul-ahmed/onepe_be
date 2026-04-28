@@ -3,6 +3,7 @@ import { WalletLedgerService } from '@modules/wallet/wallet-ledger.service';
 import { WalletService } from '@modules/wallet/wallet.service';
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { ErrorCodes } from '@shared/constants';
+import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
 import { PaginationRequestDto } from '@shared/dtos/pagination-request.dto';
 import { PaymentGateway } from '@shared/enums/payment.enum';
 import { Currency } from '@shared/enums/wallet.enum';
@@ -14,6 +15,7 @@ import { InitiateTopupResponseDto, ReserveDto } from '../dtos/wallet.dto';
 
 @Controller('wallet')
 @UseGuards(AuthGuard)
+@IsAuthenticated(true)
 export class WalletController {
   constructor(
     private readonly walletService: WalletService,

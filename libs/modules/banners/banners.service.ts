@@ -1,12 +1,14 @@
+import { CacheService } from '@modules/cache/cache.service';
+import { DatabaseService, Paginated } from '@modules/database/database.service';
+import { MonitoringService } from '@monitoring';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ErrorCodes } from '@shared/constants/error-codes';
-import { PaginatedResponseDto, PaginationMetaDto } from '@shared/dtos/pagination.dto';
 import { BannerPosition } from '@shared/enums/banner.enum';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
-import { CreateBannerDto } from './dtos/create-banner.dto';
 import { Banner } from '../database/entities/banner.entity';
+import { CreateBannerDto } from './dtos/create-banner.dto';
 
 export enum Timeframe {
   DAY = 'day',
@@ -18,8 +20,10 @@ export enum Timeframe {
 @Injectable()
 export class BannersService {
   constructor(
-    @InjectRepository(Banner)
-    private readonly bannerRepository: Repository<Banner>,
+    private readonly db: DatabaseService,
+    private readonly cacheService: CacheService,
+    private readonly monitoring: MonitoringService,
+    @InjectRepository(Banner) private readonly bannerRepository: Repository<Banner>,
   ) {}
 
   async create(createBannerDto: CreateBannerDto): Promise<Banner> {
@@ -35,11 +39,9 @@ export class BannersService {
     }
   }
 
-  async findAll(page: number = 1, limit: number = 10, filters: any = {}): Promise<PaginatedResponseDto<Banner>> {
-    const skip = (page - 1) * limit;
+  async findAll(page: number = 1, limit: number = 10, filters: any = {}): Promise<Paginated<Banner>> {
     const where: any = {};
 
-    // Apply filters
     if (filters.isActive !== undefined) {
       where.isActive = filters.isActive;
     }
@@ -50,27 +52,7 @@ export class BannersService {
       where.position = filters.position;
     }
 
-    const [banners, total] = await this.bannerRepository.findAndCount({
-      where,
-      order: { priority: 'DESC', createdAt: 'DESC' },
-      skip,
-      take: limit,
-    });
-
-    const pages = Math.ceil(total / limit);
-    const meta: PaginationMetaDto = {
-      page,
-      limit,
-      total,
-      pages,
-      hasPrevious: page > 1,
-      hasNext: page < pages,
-    };
-
-    return {
-      data: banners,
-      meta,
-    };
+    return this.db.getPaginatedData(this.bannerRepository, { limit, pageNo: page }, where);
   }
 
   async findOne(id: string): Promise<Banner> {
@@ -91,16 +73,27 @@ export class BannersService {
   }
 
   async remove(id: string): Promise<void> {
+    const banner = await this.findOne(id);
+
     const result = await this.bannerRepository.delete(id);
+
     if (result.affected === 0) {
       throw new NotValidClientError({
         context: 'BannersService.remove',
         code: ErrorCodes.BANNER_NOT_FOUND,
       });
     }
+
+    await this.cacheService.delCache(`banners_${banner.position}`);
+    await this.cacheService.delCache('banners_all');
   }
 
   async getActiveBanners(position?: BannerPosition): Promise<Banner[]> {
+    const cacheKey = `banners_${position || 'all'}`;
+    const cachedBanners = await this.cacheService.getCache<Banner[]>(cacheKey);
+
+    if (cachedBanners) return cachedBanners;
+
     const where: any = { isActive: true };
 
     if (position) {
@@ -115,6 +108,8 @@ export class BannersService {
       where,
       order: { priority: 'DESC', createdAt: 'DESC' },
     });
+
+    await this.cacheService.setCache({ key: cacheKey, data: banners, expire: 600000 });
 
     return banners;
   }

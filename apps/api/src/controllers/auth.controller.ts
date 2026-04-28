@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { ErrorCodes } from '@shared/constants';
+import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
 import { OtpType } from '@shared/enums/otp-type.enum';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { Request, Response } from 'express';
@@ -87,6 +88,7 @@ export class AuthController {
   }
 
   @UseGuards(AuthGuard)
+  @IsAuthenticated(true)
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   async logout(@Req() req: Request, @Res({ passthrough: true }) response: Response) {
