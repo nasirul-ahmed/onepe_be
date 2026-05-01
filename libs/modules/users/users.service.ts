@@ -33,13 +33,13 @@ export class UsersService {
   }
 
   async findById(id: string, select?: string[]): Promise<User | null> {
-    const where: any = { id };
+    const query: any = { where: { id } };
 
-    if (select.length) {
-      where['select'] = select;
+    if (select.length > 0) {
+      query['select'] = select;
     }
 
-    return this.usersRepository.findOne({ where });
+    return this.usersRepository.findOne(query);
   }
 
   async updateLastActivity(userId: string): Promise<void> {
