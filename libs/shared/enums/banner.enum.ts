@@ -16,3 +16,9 @@ export enum BannerEventType {
   IMPRESSION = 'impression',
   CLOSE = 'close',
 }
+
+// TODO: add more banners
+export enum AvailableBannerComponents {
+  PROMO_BANNER = 'promo_banner',
+  INFO_BANNER = 'info_banner',
+}

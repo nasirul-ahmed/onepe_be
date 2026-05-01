@@ -32,8 +32,14 @@ export class UsersService {
     return this.usersRepository.findOne({ where: { phone } });
   }
 
-  async findById(id: string): Promise<User | null> {
-    return this.usersRepository.findOne({ where: { id } });
+  async findById(id: string, select?: string[]): Promise<User | null> {
+    const where: any = { id };
+
+    if (select.length) {
+      where['select'] = select;
+    }
+
+    return this.usersRepository.findOne({ where });
   }
 
   async updateLastActivity(userId: string): Promise<void> {

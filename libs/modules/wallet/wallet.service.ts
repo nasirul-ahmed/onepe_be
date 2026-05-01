@@ -53,6 +53,7 @@ export class WalletService {
   }
 
   async getWallet(userId: string): Promise<Wallet> {
+    console.log({userId})
     // Try cache service first
     const cacheKey = `wallet:${userId}`;
     const cached = await this.cacheService.getCache<Wallet>(cacheKey);

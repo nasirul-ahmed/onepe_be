@@ -110,6 +110,7 @@ export class AuthService {
       role: user.role,
       authMethod: AuthMethod.MOBILE,
       isAdmin: user.role === UserRole.CMS,
+      tokenVersion: user.tokenVersion,
     };
 
     const accessToken = this.jwtService.generateToken(payload);
@@ -199,6 +200,8 @@ export class AuthService {
         data: true,
         expire: 7 * 24 * 60 * 60, // 7 days in seconds
       });
+
+      await this.localCacheService.delCache(`token:version:${payload.id}`);
     } catch (error) {
       throw new Error('Invalid refresh token');
     }
@@ -212,5 +215,10 @@ export class AuthService {
 
   private hashToken(token: string): string {
     return Buffer.from(token).toString('base64').substring(0, 32);
+  }
+
+  private async invalidateAllSessions(userId: string) {
+    await this.userRepository.increment({ id: userId }, 'tokenVersion', 1);
+    await this.localCacheService.delCache(`token:version:${userId}`);
   }
 }

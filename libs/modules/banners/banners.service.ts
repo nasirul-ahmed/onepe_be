@@ -106,7 +106,7 @@ export class BannersService {
 
     const banners = await this.bannerRepository.find({
       where,
-      order: { priority: 'DESC', createdAt: 'DESC' },
+      order: { priority: 'DESC' },
     });
 
     await this.cacheService.setCache({ key: cacheKey, data: banners, expire: 600000 });

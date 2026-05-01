@@ -25,6 +25,7 @@ export class WalletController {
 
   @Get('balance')
   async getWalletBalance(@Req() req: AuthenticatedRequest) {
+    console.log(req.user.id)
     return this.walletService.getWalletBalance(req.user.id);
   }
 

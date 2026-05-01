@@ -1,9 +1,12 @@
 import { MigrationInterface, QueryRunner } from "typeorm";
 
-export class Init1777059913589 implements MigrationInterface {
-    name = 'Init1777059913589'
+export class Init1777447407427 implements MigrationInterface {
+    name = 'Init1777447407427'
 
     public async up(queryRunner: QueryRunner): Promise<void> {
+        await queryRunner.query(`CREATE TYPE "public"."wallet_topups_gateway_enum" AS ENUM('razorpay', 'cashfree')`);
+        await queryRunner.query(`CREATE TYPE "public"."wallet_topups_status_enum" AS ENUM('pending', 'success', 'failed', 'refunded', 'expired')`);
+        await queryRunner.query(`CREATE TABLE "wallet_topups" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "referenceId" character varying(100) NOT NULL, "transactionId" uuid, "userId" uuid NOT NULL, "amount" bigint NOT NULL, "currency" character varying(3) NOT NULL DEFAULT 'INR', "gateway" "public"."wallet_topups_gateway_enum" NOT NULL, "gatewayOrderId" character varying(255), "gatewayPaymentId" character varying(255), "status" "public"."wallet_topups_status_enum" NOT NULL DEFAULT 'pending', "gatewayResponse" jsonb, "description" character varying(500), "receipt" character varying(255), "callbackUrl" character varying(500), "webhookUrl" character varying(500), "retryCount" integer NOT NULL DEFAULT '0', "nextRetryAt" TIMESTAMP, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "UQ_92103416d4ed8a391d4a3bf06d5" UNIQUE ("referenceId"), CONSTRAINT "PK_b0f950a3254046c68069d91f68b" PRIMARY KEY ("id"))`);
         await queryRunner.query(`CREATE TYPE "public"."notification_preferences_category_enum" AS ENUM('transaction', 'security', 'promotional', 'system', 'wallet', 'recharge')`);
         await queryRunner.query(`CREATE TYPE "public"."notification_preferences_channel_enum" AS ENUM('email', 'sms', 'push', 'in_app')`);
         await queryRunner.query(`CREATE TABLE "notification_preferences" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "userId" uuid NOT NULL, "category" "public"."notification_preferences_category_enum" NOT NULL, "channel" "public"."notification_preferences_channel_enum" NOT NULL, "enabled" boolean NOT NULL DEFAULT true, "options" json, CONSTRAINT "UQ_4f82c5446dcafeadaefabd00e99" UNIQUE ("userId", "category", "channel"), CONSTRAINT "PK_e94e2b543f2f218ee68e4f4fad2" PRIMARY KEY ("id"))`);
@@ -37,15 +40,17 @@ export class Init1777059913589 implements MigrationInterface {
         await queryRunner.query(`CREATE TYPE "public"."wallets_currency_enum" AS ENUM('INR')`);
         await queryRunner.query(`CREATE TABLE "wallets" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "userId" uuid NOT NULL, "balance" bigint NOT NULL DEFAULT '0', "heldBalance" bigint NOT NULL DEFAULT '0', "status" "public"."wallets_status_enum" NOT NULL DEFAULT 'active', "currency" "public"."wallets_currency_enum" NOT NULL DEFAULT 'INR', "pin" character varying, "pinSet" boolean NOT NULL DEFAULT false, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), "version" integer NOT NULL DEFAULT '0', CONSTRAINT "REL_2ecdb33f23e9a6fc392025c0b9" UNIQUE ("userId"), CONSTRAINT "PK_8402e5df5a30a229380e83e4f7e" PRIMARY KEY ("id"))`);
         await queryRunner.query(`CREATE UNIQUE INDEX "IDX_2ecdb33f23e9a6fc392025c0b9" ON "wallets" ("userId") `);
-        await queryRunner.query(`CREATE TYPE "public"."wallet_topups_gateway_enum" AS ENUM('razorpay', 'cashfree')`);
-        await queryRunner.query(`CREATE TYPE "public"."wallet_topups_status_enum" AS ENUM('pending', 'success', 'failed', 'refunded', 'expired')`);
-        await queryRunner.query(`CREATE TABLE "wallet_topups" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "referenceId" character varying(100) NOT NULL, "transactionId" uuid, "userId" uuid NOT NULL, "amount" bigint NOT NULL, "currency" character varying(3) NOT NULL DEFAULT 'INR', "gateway" "public"."wallet_topups_gateway_enum" NOT NULL, "gatewayOrderId" character varying(255), "gatewayPaymentId" character varying(255), "status" "public"."wallet_topups_status_enum" NOT NULL DEFAULT 'pending', "gatewayResponse" jsonb, "description" character varying(500), "receipt" character varying(255), "callbackUrl" character varying(500), "webhookUrl" character varying(500), "retryCount" integer NOT NULL DEFAULT '0', "nextRetryAt" TIMESTAMP, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "UQ_92103416d4ed8a391d4a3bf06d5" UNIQUE ("referenceId"), CONSTRAINT "PK_b0f950a3254046c68069d91f68b" PRIMARY KEY ("id"))`);
         await queryRunner.query(`CREATE TYPE "public"."wallet_ledger_type_enum" AS ENUM('reserve', 'confirm', 'release', 'credit', 'adjustment')`);
         await queryRunner.query(`CREATE TABLE "wallet_ledger" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "walletId" uuid NOT NULL, "amount" bigint NOT NULL, "currency" character varying(3) NOT NULL DEFAULT 'INR', "type" "public"."wallet_ledger_type_enum" NOT NULL, "balanceAfter" bigint NOT NULL, "referenceId" character varying NOT NULL, "idempotencyKey" character varying, "metadata" jsonb, "notes" character varying, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "PK_d925214b1961738af45cc6959af" PRIMARY KEY ("id"))`);
         await queryRunner.query(`CREATE UNIQUE INDEX "IDX_af0c0c74240e31b00bf777206a" ON "wallet_ledger" ("walletId", "idempotencyKey") `);
         await queryRunner.query(`CREATE INDEX "IDX_ffa9644d259df8d655fdf96c40" ON "wallet_ledger" ("referenceId") `);
         await queryRunner.query(`CREATE INDEX "IDX_4220ad9714e47dc758d8a3de52" ON "wallet_ledger" ("walletId", "createdAt") `);
         await queryRunner.query(`CREATE TABLE "user_referral_stats" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "userId" uuid NOT NULL, "totalInvitesSent" integer NOT NULL DEFAULT '0', "totalInvitesAccepted" integer NOT NULL DEFAULT '0', "totalEarnings" numeric(12,2) NOT NULL DEFAULT '0', "pendingEarnings" numeric(12,2) NOT NULL DEFAULT '0', "successfulReferrals" integer NOT NULL DEFAULT '0', "monthlyStats" json, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "REL_947c461ce2b96ba85d7ecd29a9" UNIQUE ("userId"), CONSTRAINT "PK_1fb9c28344fc4330d732015772f" PRIMARY KEY ("id"))`);
+        await queryRunner.query(`CREATE TYPE "public"."payment_gateways_name_enum" AS ENUM('razorpay', 'cashfree')`);
+        await queryRunner.query(`CREATE TABLE "payment_gateways" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "name" "public"."payment_gateways_name_enum" NOT NULL, "isActive" boolean NOT NULL DEFAULT true, "config" jsonb NOT NULL, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "UQ_d905f911f872997feb55664dd7c" UNIQUE ("name"), CONSTRAINT "PK_2b022a3aafb792a1afe3e14e06f" PRIMARY KEY ("id"))`);
+        await queryRunner.query(`CREATE TYPE "public"."otps_type_enum" AS ENUM('phone_verification', 'email_verification', 'password_reset', 'login')`);
+        await queryRunner.query(`CREATE TABLE "otps" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "identifier" character varying NOT NULL, "code" character varying NOT NULL, "type" "public"."otps_type_enum" NOT NULL DEFAULT 'login', "expiresAt" TIMESTAMP NOT NULL, "used" boolean NOT NULL DEFAULT false, "attempts" integer, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "PK_91fef5ed60605b854a2115d2410" PRIMARY KEY ("id"))`);
+        await queryRunner.query(`CREATE INDEX "IDX_f015ce81084e256f3cdda78088" ON "otps" ("identifier") `);
         await queryRunner.query(`CREATE TABLE "circles" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "name" character varying NOT NULL, "code" character varying, "isActive" boolean NOT NULL DEFAULT true, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "UQ_f16cfde5b5462eb9db9dd99410a" UNIQUE ("name"), CONSTRAINT "PK_8348b53fdd4f7b6c0b3a6a2f61f" PRIMARY KEY ("id"))`);
         await queryRunner.query(`CREATE TABLE "operators" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "name" character varying NOT NULL, "code" character varying, "logoUrl" character varying, "isActive" boolean NOT NULL DEFAULT true, "metadata" json, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "UQ_91c57c457bf3d85869ba86c20d1" UNIQUE ("name"), CONSTRAINT "PK_3d02b3692836893720335a79d1b" PRIMARY KEY ("id"))`);
         await queryRunner.query(`CREATE TYPE "public"."plans_type_enum" AS ENUM('prepaid', 'postpaid', 'dongle')`);
@@ -54,11 +59,6 @@ export class Init1777059913589 implements MigrationInterface {
         await queryRunner.query(`CREATE INDEX "IDX_467ae833bdad1478594b6817eb" ON "plans" ("isActive", "category") `);
         await queryRunner.query(`CREATE INDEX "IDX_776b37ecc35b39cb1d5a95e212" ON "plans" ("operatorId", "circleId", "validity") `);
         await queryRunner.query(`CREATE INDEX "IDX_66308d8117ca859195260013dc" ON "plans" ("operatorId", "circleId", "amount") `);
-        await queryRunner.query(`CREATE TYPE "public"."payment_gateways_name_enum" AS ENUM('razorpay', 'cashfree')`);
-        await queryRunner.query(`CREATE TABLE "payment_gateways" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "name" "public"."payment_gateways_name_enum" NOT NULL, "isActive" boolean NOT NULL DEFAULT true, "config" jsonb NOT NULL, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "UQ_d905f911f872997feb55664dd7c" UNIQUE ("name"), CONSTRAINT "PK_2b022a3aafb792a1afe3e14e06f" PRIMARY KEY ("id"))`);
-        await queryRunner.query(`CREATE TYPE "public"."otps_type_enum" AS ENUM('phone_verification', 'email_verification', 'password_reset', 'login')`);
-        await queryRunner.query(`CREATE TABLE "otps" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "identifier" character varying NOT NULL, "code" character varying NOT NULL, "type" "public"."otps_type_enum" NOT NULL DEFAULT 'login', "expiresAt" TIMESTAMP NOT NULL, "used" boolean NOT NULL DEFAULT false, "attempts" integer, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "PK_91fef5ed60605b854a2115d2410" PRIMARY KEY ("id"))`);
-        await queryRunner.query(`CREATE INDEX "IDX_f015ce81084e256f3cdda78088" ON "otps" ("identifier") `);
         await queryRunner.query(`CREATE TYPE "public"."invitations_status_enum" AS ENUM('pending', 'accepted', 'expired', 'revoked')`);
         await queryRunner.query(`CREATE TABLE "invitations" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "referralCode" character varying NOT NULL, "invitedEmail" character varying, "invitedPhone" character varying, "status" "public"."invitations_status_enum" NOT NULL DEFAULT 'pending', "inviterRewardAmount" numeric(12,2) NOT NULL DEFAULT '0', "inviteeRewardAmount" numeric(12,2) NOT NULL DEFAULT '0', "inviterRewardTransactionId" character varying, "inviteeRewardTransactionId" character varying, "expiresAt" TIMESTAMP NOT NULL, "acceptedAt" TIMESTAMP, "inviterId" uuid NOT NULL, "invitedUserId" uuid, "metadata" json, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "PK_5dec98cfdfd562e4ad3648bbb07" PRIMARY KEY ("id"))`);
         await queryRunner.query(`CREATE INDEX "IDX_9e76e5779551e712df57290476" ON "invitations" ("inviterId", "status") `);
@@ -72,9 +72,9 @@ export class Init1777059913589 implements MigrationInterface {
         await queryRunner.query(`CREATE TYPE "public"."cms_users_authmethod_enum" AS ENUM('email')`);
         await queryRunner.query(`CREATE TABLE "cms_users" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "firstName" character varying NOT NULL, "lastName" character varying NOT NULL, "email" character varying NOT NULL, "password" character varying NOT NULL, "role" "public"."cms_users_role_enum" NOT NULL DEFAULT 'admin', "status" "public"."cms_users_status_enum" NOT NULL DEFAULT 'active', "authMethod" "public"."cms_users_authmethod_enum" NOT NULL DEFAULT 'email', "emailVerified" boolean NOT NULL DEFAULT true, "lastLogin" TIMESTAMP, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "PK_0c0ae0d8e70c2208986be95000f" PRIMARY KEY ("id"))`);
         await queryRunner.query(`CREATE UNIQUE INDEX "IDX_729307aa222904c8019e2063e2" ON "cms_users" ("email") `);
-        await queryRunner.query(`CREATE TYPE "public"."app_banners_type_enum" AS ENUM('image', 'text', 'mixed', 'video')`);
         await queryRunner.query(`CREATE TYPE "public"."app_banners_position_enum" AS ENUM('top', 'popup')`);
-        await queryRunner.query(`CREATE TABLE "app_banners" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "name" character varying NOT NULL, "type" "public"."app_banners_type_enum" NOT NULL DEFAULT 'mixed', "position" "public"."app_banners_position_enum" NOT NULL DEFAULT 'top', "imageUrl" character varying, "videoUrl" character varying, "header" character varying, "body" character varying, "middleText" character varying, "ctaText" character varying, "ctaUrl" character varying, "backgroundColor" character varying, "textColor" character varying, "fontFamily" character varying, "fontSize" character varying, "fontWeight" character varying, "borderRadius" character varying, "borderColor" character varying, "borderWidth" character varying, "styles" json, "events" json, "isActive" boolean NOT NULL DEFAULT true, "priority" integer NOT NULL DEFAULT '0', "startDate" TIMESTAMP, "endDate" TIMESTAMP, "impressions" integer NOT NULL DEFAULT '0', "clicks" integer NOT NULL DEFAULT '0', "ctr" numeric(5,2) NOT NULL DEFAULT '0', "createdAt" TIMESTAMP NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP NOT NULL DEFAULT now(), "createdBy" character varying, "updatedBy" character varying, CONSTRAINT "PK_b41233344f16d963658078941b5" PRIMARY KEY ("id"))`);
+        await queryRunner.query(`CREATE TABLE "app_banners" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "component" character varying NOT NULL, "version" integer NOT NULL DEFAULT '1', "position" "public"."app_banners_position_enum" NOT NULL DEFAULT 'top', "isActive" boolean NOT NULL DEFAULT true, "priority" integer NOT NULL DEFAULT '0', "stats" jsonb NOT NULL DEFAULT '{"impressions":0,"clicks":0,"ctr":0}', "data" jsonb NOT NULL DEFAULT '{}', CONSTRAINT "PK_b41233344f16d963658078941b5" PRIMARY KEY ("id"))`);
+        await queryRunner.query(`CREATE INDEX "IDX_d18fec208a197dce00ca328df5" ON "app_banners" ("position", "isActive", "priority") `);
         await queryRunner.query(`ALTER TABLE "notification_preferences" ADD CONSTRAINT "FK_b70c44e8b00757584a393225593" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`);
         await queryRunner.query(`ALTER TABLE "notifications" ADD CONSTRAINT "FK_692a909ee0fa9383e7859f9b406" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE NO ACTION ON UPDATE NO ACTION`);
         await queryRunner.query(`ALTER TABLE "user_devices" ADD CONSTRAINT "FK_28bd79e1b3f7c1168f0904ce241" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
@@ -102,9 +102,9 @@ export class Init1777059913589 implements MigrationInterface {
         await queryRunner.query(`ALTER TABLE "user_devices" DROP CONSTRAINT "FK_28bd79e1b3f7c1168f0904ce241"`);
         await queryRunner.query(`ALTER TABLE "notifications" DROP CONSTRAINT "FK_692a909ee0fa9383e7859f9b406"`);
         await queryRunner.query(`ALTER TABLE "notification_preferences" DROP CONSTRAINT "FK_b70c44e8b00757584a393225593"`);
+        await queryRunner.query(`DROP INDEX "public"."IDX_d18fec208a197dce00ca328df5"`);
         await queryRunner.query(`DROP TABLE "app_banners"`);
         await queryRunner.query(`DROP TYPE "public"."app_banners_position_enum"`);
-        await queryRunner.query(`DROP TYPE "public"."app_banners_type_enum"`);
         await queryRunner.query(`DROP INDEX "public"."IDX_729307aa222904c8019e2063e2"`);
         await queryRunner.query(`DROP TABLE "cms_users"`);
         await queryRunner.query(`DROP TYPE "public"."cms_users_authmethod_enum"`);
@@ -118,11 +118,6 @@ export class Init1777059913589 implements MigrationInterface {
         await queryRunner.query(`DROP INDEX "public"."IDX_9e76e5779551e712df57290476"`);
         await queryRunner.query(`DROP TABLE "invitations"`);
         await queryRunner.query(`DROP TYPE "public"."invitations_status_enum"`);
-        await queryRunner.query(`DROP INDEX "public"."IDX_f015ce81084e256f3cdda78088"`);
-        await queryRunner.query(`DROP TABLE "otps"`);
-        await queryRunner.query(`DROP TYPE "public"."otps_type_enum"`);
-        await queryRunner.query(`DROP TABLE "payment_gateways"`);
-        await queryRunner.query(`DROP TYPE "public"."payment_gateways_name_enum"`);
         await queryRunner.query(`DROP INDEX "public"."IDX_66308d8117ca859195260013dc"`);
         await queryRunner.query(`DROP INDEX "public"."IDX_776b37ecc35b39cb1d5a95e212"`);
         await queryRunner.query(`DROP INDEX "public"."IDX_467ae833bdad1478594b6817eb"`);
@@ -131,15 +126,17 @@ export class Init1777059913589 implements MigrationInterface {
         await queryRunner.query(`DROP TYPE "public"."plans_type_enum"`);
         await queryRunner.query(`DROP TABLE "operators"`);
         await queryRunner.query(`DROP TABLE "circles"`);
+        await queryRunner.query(`DROP INDEX "public"."IDX_f015ce81084e256f3cdda78088"`);
+        await queryRunner.query(`DROP TABLE "otps"`);
+        await queryRunner.query(`DROP TYPE "public"."otps_type_enum"`);
+        await queryRunner.query(`DROP TABLE "payment_gateways"`);
+        await queryRunner.query(`DROP TYPE "public"."payment_gateways_name_enum"`);
         await queryRunner.query(`DROP TABLE "user_referral_stats"`);
         await queryRunner.query(`DROP INDEX "public"."IDX_4220ad9714e47dc758d8a3de52"`);
         await queryRunner.query(`DROP INDEX "public"."IDX_ffa9644d259df8d655fdf96c40"`);
         await queryRunner.query(`DROP INDEX "public"."IDX_af0c0c74240e31b00bf777206a"`);
         await queryRunner.query(`DROP TABLE "wallet_ledger"`);
         await queryRunner.query(`DROP TYPE "public"."wallet_ledger_type_enum"`);
-        await queryRunner.query(`DROP TABLE "wallet_topups"`);
-        await queryRunner.query(`DROP TYPE "public"."wallet_topups_status_enum"`);
-        await queryRunner.query(`DROP TYPE "public"."wallet_topups_gateway_enum"`);
         await queryRunner.query(`DROP INDEX "public"."IDX_2ecdb33f23e9a6fc392025c0b9"`);
         await queryRunner.query(`DROP TABLE "wallets"`);
         await queryRunner.query(`DROP TYPE "public"."wallets_currency_enum"`);
@@ -173,6 +170,9 @@ export class Init1777059913589 implements MigrationInterface {
         await queryRunner.query(`DROP TABLE "notification_preferences"`);
         await queryRunner.query(`DROP TYPE "public"."notification_preferences_channel_enum"`);
         await queryRunner.query(`DROP TYPE "public"."notification_preferences_category_enum"`);
+        await queryRunner.query(`DROP TABLE "wallet_topups"`);
+        await queryRunner.query(`DROP TYPE "public"."wallet_topups_status_enum"`);
+        await queryRunner.query(`DROP TYPE "public"."wallet_topups_gateway_enum"`);
     }
 
 }

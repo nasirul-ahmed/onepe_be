@@ -1,27 +1,19 @@
 import { BannersService, Timeframe } from '@modules/banners/banners.service';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
 import { BannerPosition } from '@shared/enums/banner.enum';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import {
-  CreateBannerDto,
-  createBannerSchema,
-  UpdateBannerDto,
-  updateBannerSchema,
-} from '../zod-schemas/banners.zod-schema';
+import { createBannerSchema, updateBannerSchema } from '@shared/zod-schemas/banners.schema';
+import { CreateBannerDto, UpdateBannerDto } from '../dtos/banners.dto';
 
 @Controller('banners')
 @UseGuards(AuthGuard)
-@IsAuthenticated(true)
+// @IsAuthenticated(true)
 export class BannerController {
   constructor(private readonly bannerService: BannersService) {}
 
   @Post()
-  async createBanner(
-    @Body(new ZodValidationPipe(createBannerSchema))
-    body: CreateBannerDto,
-  ) {
+  async createBanner(@Body(new ZodValidationPipe(createBannerSchema)) body: CreateBannerDto) {
     return this.bannerService.create(body);
   }
 
