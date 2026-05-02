@@ -8,12 +8,14 @@ import { Banner } from './entities/banner.entity';
 import { NotificationPreference } from './entities/notification-preference.entity';
 import { Notification } from './entities/notification.entity';
 import { OTP } from './entities/otp.entity';
+import { SearchItem } from './entities/search-item.entity';
 import { Transaction } from './entities/transaction.entity';
 import { UserDevice } from './entities/user-devices.entity';
 import { User } from './entities/user.entity';
 import { WalletLedger } from './entities/wallet-ledger.entity';
 import { WalletTopups } from './entities/wallet-topups.entity';
 import { Wallet } from './entities/wallet.entity';
+import { AppService } from './entities/app-service';
 
 @Global()
 @Module({
@@ -47,6 +49,8 @@ import { Wallet } from './entities/wallet.entity';
             NotificationPreference,
             WalletTopups,
             Banner,
+            SearchItem,
+            AppService
           ],
           migrationsRun: config.postgres.migrationsRun,
           migrationsTableName: config.postgres.migrationsTableName,

@@ -117,6 +117,9 @@ export const ErrorCodes = {
   DATABASE_ERROR: 15001,
   CACHE_ERROR: 15002,
   NETWORK_ERROR: 15003,
+
+  // App Services Errors
+  DUPLICATE_SLUG: 16000
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
