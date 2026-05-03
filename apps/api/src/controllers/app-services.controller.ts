@@ -1,5 +1,5 @@
 import { AppServices } from '@modules/app-services/app-services.service';
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
@@ -16,6 +16,13 @@ export class AppServicesController {
     const services = await this.appServices.getAll();
 
     return { success: true, services };
+  }
+
+  @Get(':slug')
+  async getServiceBySlug(@Req() req: AuthenticatedRequest, @Param('slug') slug: string) {
+    const service = await this.appServices.getBySlug(slug);
+
+    return { success: true, service };
   }
 
   //TODO: remove in future - only for admin

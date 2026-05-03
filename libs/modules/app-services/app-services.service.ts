@@ -76,6 +76,10 @@ export class AppServices {
     return services;
   }
 
+  getBySlug(slug: string) {
+    return this.appServiceRepository.findOne({ where: { slug } });
+  }
+
   async update(id: string, data: Partial<AppService>) {
     await this.appServiceRepository.update(id, data);
     await this.invalidateCache();
