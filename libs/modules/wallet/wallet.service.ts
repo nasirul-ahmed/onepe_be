@@ -7,7 +7,7 @@ import { TransactionStatus, TransactionType } from '@shared/enums/transaction.en
 import { Currency, WalletStatus } from '@shared/enums/wallet.enum';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { CacheService } from '../cache/cache.service';
 import { Transaction } from '../database/entities/transaction.entity';
 import { User } from '../database/entities/user.entity';
@@ -53,7 +53,7 @@ export class WalletService {
   }
 
   async getWallet(userId: string): Promise<Wallet> {
-    console.log({userId})
+    console.log({ userId });
     // Try cache service first
     const cacheKey = `wallet:${userId}`;
     const cached = await this.cacheService.getCache<Wallet>(cacheKey);
@@ -530,22 +530,20 @@ export class WalletService {
    * Adds amount to wallet balance
    * Ledger: writes CREDIT entry
    */
-  async creditWallet(input: {
-    userId: string;
-    amount: number;
-    description: string;
-    reference?: string;
-    metadata?: any;
-    idempotencyKey?: string;
-  }): Promise<{ wallet: Wallet; transaction: Transaction }> {
-    const { userId, amount, description, reference, metadata, idempotencyKey } = input;
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      const wallet = await queryRunner.manager.findOne(Wallet, {
-        where: { user: { id: userId } },
+  async creditWallet(
+    input: {
+      userId: string;
+      amount: number;
+      description: string;
+      reference?: string;
+      metadata?: any;
+      idempotencyKey?: string;
+    },
+    em?: EntityManager,
+  ): Promise<{ wallet: Wallet; transaction: Transaction }> {
+    const execute = async (manager: EntityManager) => {
+      const wallet = await manager.findOne(Wallet, {
+        where: { user: { id: input.userId } },
         lock: { mode: 'pessimistic_write' },
       });
 
@@ -556,7 +554,6 @@ export class WalletService {
           context: {},
         });
       }
-
       if (wallet.status !== WalletStatus.ACTIVE) {
         throw new NotValidClientError({
           message: 'Wallet is not active',
@@ -565,62 +562,134 @@ export class WalletService {
         });
       }
 
-      // Credit wallet
-      wallet.balance = Number(wallet.balance) + amount;
+      wallet.balance = Number(wallet.balance) + input.amount;
       wallet.version += 1;
 
-      // Create transaction record
-      const transaction = this.transactionRepository.create({
-        user: { id: userId } as User,
-        wallet: wallet,
-        amount,
+      const transaction = manager.create(Transaction, {
+        user: { id: input.userId } as User,
+        wallet,
+        amount: input.amount,
         type: TransactionType.CREDIT,
         status: TransactionStatus.COMPLETED,
-        description,
-        reference,
-        provider: metadata?.provider || 'REFUND',
-        metadata,
-        idempotencyKey,
+        description: input.description,
+        reference: input.reference,
+        provider: input.metadata?.provider || 'REFUND',
+        metadata: input.metadata,
+        idempotencyKey: input.idempotencyKey,
         completedAt: new Date(),
       });
 
-      await queryRunner.manager.save(wallet);
-      await queryRunner.manager.save(transaction);
-      await queryRunner.commitTransaction();
+      await manager.save(wallet);
+      await manager.save(transaction);
 
-      // Write ledger entry (after main transaction commits)
       await this.ledgerService.writeLedger(
-        wallet.id,
-        amount,
-        LedgerEntryType.CREDIT,
-        reference || transaction.id,
-        Number(wallet.balance),
-        idempotencyKey,
         {
-          service: metadata?.service || 'refund',
-          reason: metadata?.reason,
-          ...metadata,
+          walletId: wallet.id,
+          amount: input.amount,
+          type: LedgerEntryType.CREDIT,
+          referenceId: input.reference || transaction.id,
+          balanceAfter: Number(wallet.balance),
+          idempotencyKey: input.idempotencyKey,
+          metadata: input.metadata,
+          notes: input.description,
         },
-        description,
+        manager, // ← pass manager to ledger too
       );
 
-      // Invalidate cache
-      await this.cacheService.delCache(`wallet:${userId}`);
-
-      this.monitor.log('info', 'Wallet credited', {
-        userId,
-        transactionId: transaction.id,
-        amount,
-        description,
-        reference,
-      });
-
       return { wallet, transaction };
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
+    };
+
+    const result = em ? await execute(em) : await this.dataSource.transaction(execute);
+
+    // Invalidate cache — always outside transaction
+    await this.cacheService.delCache(`wallet:${input.userId}`);
+
+    return result;
+
+    // const { userId, amount, description, reference, metadata, idempotencyKey } = input;
+    // const queryRunner = this.dataSource.createQueryRunner();
+    // await queryRunner.connect();
+    // await queryRunner.startTransaction();
+
+    // try {
+    //   const wallet = await queryRunner.manager.findOne(Wallet, {
+    //     where: { user: { id: userId } },
+    //     lock: { mode: 'pessimistic_write' },
+    //   });
+
+    //   if (!wallet) {
+    //     throw new NotFoundClientError({
+    //       message: 'Wallet not found',
+    //       code: ErrorCodes.WALLET_NOT_FOUND,
+    //       context: {},
+    //     });
+    //   }
+
+    //   if (wallet.status !== WalletStatus.ACTIVE) {
+    //     throw new NotValidClientError({
+    //       message: 'Wallet is not active',
+    //       code: ErrorCodes.WALLET_NOT_ACTIVE,
+    //       context: {},
+    //     });
+    //   }
+
+    //   // Credit wallet
+    //   wallet.balance = Number(wallet.balance) + amount;
+    //   wallet.version += 1;
+
+    //   // Create transaction record
+    //   const transaction = this.transactionRepository.create({
+    //     user: { id: userId } as User,
+    //     wallet: wallet,
+    //     amount,
+    //     type: TransactionType.CREDIT,
+    //     status: TransactionStatus.COMPLETED,
+    //     description,
+    //     reference,
+    //     provider: metadata?.provider || 'REFUND',
+    //     metadata,
+    //     idempotencyKey,
+    //     completedAt: new Date(),
+    //   });
+
+    //   await queryRunner.manager.save(wallet);
+    //   await queryRunner.manager.save(transaction);
+
+    //   // Write ledger entry (before main transaction commits)
+    //   await this.ledgerService.writeLedger(
+    //     wallet.id,
+    //     amount,
+    //     LedgerEntryType.CREDIT,
+    //     reference || transaction.id,
+    //     Number(wallet.balance),
+    //     idempotencyKey,
+    //     {
+    //       service: metadata?.service || 'refund',
+    //       reason: metadata?.reason,
+    //       ...metadata,
+    //     },
+    //     description,
+    //   );
+
+    //   await queryRunner.commitTransaction();
+
+    //   // Invalidate cache
+    //   await this.cacheService.delCache(`wallet:${userId}`);
+
+    //   this.monitor.log('info', 'Wallet credited', {
+    //     userId,
+    //     transactionId: transaction.id,
+    //     amount,
+    //     description,
+    //     reference,
+    //   });
+
+    //   return { wallet, transaction };
+    // } catch (error) {
+    //   await queryRunner.rollbackTransaction();
+    //   throw error;
+    // } finally {
+    //   await queryRunner.release();
+    // }
   }
 }

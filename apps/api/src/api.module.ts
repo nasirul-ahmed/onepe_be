@@ -15,6 +15,7 @@ import { BannerController } from './controllers/banner.controller';
 import { SearchController } from './controllers/search.controller';
 import { UserController } from './controllers/user.controller';
 import { WalletController } from './controllers/wallet.controller';
+import { WebhookController } from './controllers/webhook.controller';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { WalletController } from './controllers/wallet.controller';
     BannerController,
     SearchController,
     AppServicesController,
+    WebhookController,
   ],
   providers: [],
 })

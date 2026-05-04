@@ -90,49 +90,49 @@ export class WalletLedgerService {
    * @returns Created ledger entry
    */
   async writeLedger(
-    walletId: string,
-    amount: number,
-    type: LedgerEntryType,
-    referenceId: string,
-    balanceAfter: number,
-    idempotencyKey?: string,
-    metadata?: Record<string, any>,
-    notes?: string,
+    input: {
+      walletId: string;
+      amount: number;
+      type: LedgerEntryType;
+      referenceId: string;
+      balanceAfter: number;
+      idempotencyKey?: string;
+      metadata?: Record<string, any>;
+      notes?: string;
+    },
+    manager?: EntityManager,
   ): Promise<WalletLedger> {
-    // Check for duplicate (idempotent write)
+    const { walletId, amount, type, referenceId, balanceAfter, idempotencyKey, metadata, notes } = input;
+
+    // Use passed manager (shared transaction) or fall back to own repository
+    const repo = manager ? manager.getRepository(WalletLedger) : this.ledgerRepository;
+
+    // Idempotency check — uses same transaction context
     if (idempotencyKey) {
-      const existing = await this.ledgerRepository.findOne({
+      const existing = await repo.findOne({
         where: { idempotencyKey, walletId },
       });
 
       if (existing) {
         this.monitor.info('Ledger entry already exists (idempotent)', {
-          data: {
-            walletId,
-            idempotencyKey,
-            type,
-            amount,
-            referenceId,
-          },
+          data: { walletId, idempotencyKey, type, amount, referenceId },
         });
-
         return existing;
       }
     }
 
-    // Create immutable ledger entry
-    const entry = this.ledgerRepository.create({
+    const entry = repo.create({
       walletId,
       amount,
       type,
       referenceId,
       balanceAfter,
       idempotencyKey,
-      metadata: metadata || {},
+      metadata: metadata ?? {},
       notes,
     });
 
-    const savedEntry = await this.ledgerRepository.save(entry);
+    const savedEntry = await repo.save(entry);
 
     this.monitor.info('Ledger entry created', {
       data: {

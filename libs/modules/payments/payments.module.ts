@@ -8,11 +8,13 @@ import { NOTIFICATION_QUEUE_CONFIG } from '@shared/constants';
 import { CacheModule } from '../cache/cache.module';
 import { MonitoringModule } from '../monitoring/monitoring.module';
 import { PaymentProviderFactory } from './factories/payment-provider.factory';
+import { PaymentsService } from './payments.service';
 import { CashfreeProvider } from './providers/cashfree.provider';
 import { RazorpayProvider } from './providers/razorpay.provider';
-import { PaymentsService } from './services/payments.service';
-import { WebhookController } from './services/webhook.service';
+// import { WebhookController } from './services/webhook.service';
 import { AppConfigModule } from '@configuration/app';
+import { RedisClientConfigModule, RedisClientConfigService } from '@configuration/redis-client';
+import { RedlockClientModule } from '@modules/redlock/redlock-client.module';
 @Module({
   imports: [
     TypeOrmModule.forFeature([WalletTopups]),
@@ -22,9 +24,22 @@ import { AppConfigModule } from '@configuration/app';
     AppConfigModule,
     PaymentsConfigModule,
     WalletModule,
+    RedlockClientModule.forRootAsync({
+      imports: [RedisClientConfigModule],
+      inject: [RedisClientConfigService],
+      useFactory: (redisConfig: RedisClientConfigService) => {
+        return {
+          redisConfigs: [redisConfig.redis],
+          options: {
+            retryCount: 0,
+            retryDelay: 200,
+          },
+        };
+      },
+    }),
   ],
   providers: [PaymentsService, PaymentProviderFactory, RazorpayProvider, CashfreeProvider],
-  controllers: [WebhookController],
+  // controllers: [WebhookController],
   exports: [PaymentsService, PaymentProviderFactory],
 })
 export class PaymentsModule {}
