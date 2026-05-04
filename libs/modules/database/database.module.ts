@@ -1,7 +1,7 @@
 import { DatabaseConfigModule } from '@configuration/database';
 import { DatabaseConfigService } from '@configuration/database/configuration.service';
 import { Global, Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
+// import { MongooseModule } from '@nestjs/mongoose';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DatabaseService } from './database.service';
 import { Banner } from './entities/banner.entity';
@@ -21,20 +21,20 @@ import { AppService } from './entities/app-service';
 @Module({
   imports: [
     // MongoDB connection
-    MongooseModule.forRootAsync({
-      imports: [DatabaseConfigModule],
-      useFactory: async (config: DatabaseConfigService) => ({
-        uri: config.mongodb.uri,
-        autoIndex: false,
-      }),
-      inject: [DatabaseConfigService],
-    }),
+    // MongooseModule.forRootAsync({
+    //   imports: [DatabaseConfigModule],
+    //   useFactory: async (config: DatabaseConfigService) => ({
+    //     uri: config.mongodb.uri,
+    //     autoIndex: false,
+    //   }),
+    //   inject: [DatabaseConfigService],
+    // }),
 
     // Postgres connection
     TypeOrmModule.forRootAsync({
       imports: [DatabaseConfigModule],
       useFactory: async (config: DatabaseConfigService) => {
-        console.log('Postgres Config:', config.postgres); // Debug log to check config values
+        // console.log('Postgres Config:', config.postgres); // Debug log to check config values
         return {
           ...config.postgres,
           type: 'postgres' as const,

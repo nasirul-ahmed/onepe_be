@@ -58,8 +58,6 @@ export class AppServices {
   async getAll(): Promise<AppService[]> {
     const cached = await this.cacheService.getCache<AppService[]>(this.CACHE_KEY);
 
-    console.log({ cached });
-
     if (cached) return cached;
 
     const services = await this.appServiceRepository.find({

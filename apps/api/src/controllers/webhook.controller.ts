@@ -36,7 +36,7 @@ export class WebhookController {
     @Body() payload: unknown,
     @Req() req: RawBodyRequest<Request>,
   ): Promise<void> {
-    console.log('cashfree_webhook_recieved', { signature, rawBodyLength: req.rawBody?.length, timestamp });
+    // console.log('cashfree_webhook_recieved', { signature, rawBodyLength: req.rawBody?.length, timestamp });
     this.monitoring.debug('Cashfree webhook received', {
       context: 'WebhookController.cashfree',
       data: {
