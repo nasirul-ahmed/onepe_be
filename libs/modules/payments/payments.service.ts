@@ -1,5 +1,8 @@
 import { CacheService } from '@modules/cache/cache.service';
+import { Transaction } from '@modules/database/entities/transaction.entity';
+import { User } from '@modules/database/entities/user.entity';
 import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
+import { Wallet } from '@modules/database/entities/wallet.entity';
 import { MonitoringService } from '@modules/monitoring';
 import { RedlockClient } from '@modules/redlock/redlock.client';
 import { WalletService } from '@modules/wallet/wallet.service';
@@ -11,6 +14,7 @@ import { ErrorCodes } from '@shared/constants/error-codes';
 import { NotificationJobType } from '@shared/enums/notification-queue.enum';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
+import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
 import { NotValidServerError } from '@shared/errors/server/not-valid.error';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { Queue } from 'bullmq';
@@ -160,10 +164,45 @@ export class PaymentsService {
     if (result.status !== PaymentStatus.SUCCESS) {
       const isRefunded = result.status === PaymentStatus.REFUNDED;
 
-      await this.walletTopupRepository.update(payment.id, {
-        status: isRefunded ? PaymentStatus.REFUNDED : PaymentStatus.FAILED,
-        gatewayPaymentId: result.gatewayPaymentId || null,
+      await this.dataSource.transaction(async (em) => {
+        await em.update(WalletTopups, payment.id, {
+          status: isRefunded ? PaymentStatus.REFUNDED : PaymentStatus.FAILED,
+          gatewayPaymentId: result.gatewayPaymentId || null,
+        });
+
+        const wallet = await em.findOne(Wallet, {
+          where: { user: { id: payment.userId } },
+          select: ['id'],
+        });
+
+        if (!wallet) {
+          this.monitoring.warn('Wallet not found for failed payment transaction', {
+            context: 'PaymentsService.processWebhook',
+            data: { userId: payment.userId, paymentId: payment.id },
+          });
+          return;
+        }
+
+        const transaction = em.create(Transaction, {
+          user: { id: payment.userId } as User,
+          wallet: { id: wallet.id } as Wallet,
+          amount: payment.amount,
+          type: TransactionType.CREDIT,
+          status: TransactionStatus.FAILED,
+          description: isRefunded ? `Payment refunded via ${gateway}` : `Payment failed via ${gateway}`,
+          reference: payment.id,
+          provider: gateway,
+          idempotencyKey: idempotencyKey,
+          completedAt: new Date(),
+        });
+
+        await em.save(Transaction, transaction);
       });
+
+      // await this.walletTopupRepository.update(payment.id, {
+      //   status: isRefunded ? PaymentStatus.REFUNDED : PaymentStatus.FAILED,
+      //   gatewayPaymentId: result.gatewayPaymentId || null,
+      // });
 
       this.monitoring.info('Payment marked as failed', {
         context: 'PaymentsService.handleFailedPayment',
@@ -205,6 +244,7 @@ export class PaymentsService {
           description: `Wallet load via ${gateway}`,
           reference: payment.id,
           idempotencyKey: `load:${payment.id}`,
+          metadata: { gateway, provider: gateway },
         },
         em,
       );

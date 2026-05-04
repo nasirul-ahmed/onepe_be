@@ -571,7 +571,7 @@ export class WalletService {
         status: TransactionStatus.COMPLETED,
         description: input.description,
         reference: input.reference,
-        provider: input.metadata?.provider || 'REFUND',
+        provider: input.metadata?.provider || 'WALLET_LOAD',
         metadata: input.metadata,
         idempotencyKey: input.idempotencyKey,
         completedAt: new Date(),
@@ -603,91 +603,5 @@ export class WalletService {
     await this.cacheService.delCache(`wallet:${input.userId}`);
 
     return result;
-
-    // const { userId, amount, description, reference, metadata, idempotencyKey } = input;
-    // const queryRunner = this.dataSource.createQueryRunner();
-    // await queryRunner.connect();
-    // await queryRunner.startTransaction();
-
-    // try {
-    //   const wallet = await queryRunner.manager.findOne(Wallet, {
-    //     where: { user: { id: userId } },
-    //     lock: { mode: 'pessimistic_write' },
-    //   });
-
-    //   if (!wallet) {
-    //     throw new NotFoundClientError({
-    //       message: 'Wallet not found',
-    //       code: ErrorCodes.WALLET_NOT_FOUND,
-    //       context: {},
-    //     });
-    //   }
-
-    //   if (wallet.status !== WalletStatus.ACTIVE) {
-    //     throw new NotValidClientError({
-    //       message: 'Wallet is not active',
-    //       code: ErrorCodes.WALLET_NOT_ACTIVE,
-    //       context: {},
-    //     });
-    //   }
-
-    //   // Credit wallet
-    //   wallet.balance = Number(wallet.balance) + amount;
-    //   wallet.version += 1;
-
-    //   // Create transaction record
-    //   const transaction = this.transactionRepository.create({
-    //     user: { id: userId } as User,
-    //     wallet: wallet,
-    //     amount,
-    //     type: TransactionType.CREDIT,
-    //     status: TransactionStatus.COMPLETED,
-    //     description,
-    //     reference,
-    //     provider: metadata?.provider || 'REFUND',
-    //     metadata,
-    //     idempotencyKey,
-    //     completedAt: new Date(),
-    //   });
-
-    //   await queryRunner.manager.save(wallet);
-    //   await queryRunner.manager.save(transaction);
-
-    //   // Write ledger entry (before main transaction commits)
-    //   await this.ledgerService.writeLedger(
-    //     wallet.id,
-    //     amount,
-    //     LedgerEntryType.CREDIT,
-    //     reference || transaction.id,
-    //     Number(wallet.balance),
-    //     idempotencyKey,
-    //     {
-    //       service: metadata?.service || 'refund',
-    //       reason: metadata?.reason,
-    //       ...metadata,
-    //     },
-    //     description,
-    //   );
-
-    //   await queryRunner.commitTransaction();
-
-    //   // Invalidate cache
-    //   await this.cacheService.delCache(`wallet:${userId}`);
-
-    //   this.monitor.log('info', 'Wallet credited', {
-    //     userId,
-    //     transactionId: transaction.id,
-    //     amount,
-    //     description,
-    //     reference,
-    //   });
-
-    //   return { wallet, transaction };
-    // } catch (error) {
-    //   await queryRunner.rollbackTransaction();
-    //   throw error;
-    // } finally {
-    //   await queryRunner.release();
-    // }
   }
 }
