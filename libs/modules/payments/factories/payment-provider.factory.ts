@@ -31,7 +31,7 @@ export class PaymentProviderFactory {
       throw new NotValidServerError({
         context: 'PaymentProviderFactory.getProvider',
         code: ErrorCodes.INVALID_PAYMENT_GATEWAY,
-        public: { message: `Payment provider ${gateway} is not available or not configured` },
+        public: { message: `Payment provider ${gateway} is not available or yet to be configured` },
       });
     }
     return provider;

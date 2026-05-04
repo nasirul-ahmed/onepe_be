@@ -55,10 +55,10 @@ export class AppServices {
     return saved;
   }
 
-  async getAll() {
-    const cached = await this.cacheService.getCache(this.CACHE_KEY);
-    
-    console.log({cached})
+  async getAll(): Promise<AppService[]> {
+    const cached = await this.cacheService.getCache<AppService[]>(this.CACHE_KEY);
+
+    console.log({ cached });
 
     if (cached) return cached;
 
@@ -67,7 +67,7 @@ export class AppServices {
       order: { displayOrder: 'ASC' },
     });
 
-    await this.cacheService.setCache({
+    await this.cacheService.setCache<AppService[]>({
       key: this.CACHE_KEY,
       data: services,
       expire: 0,
@@ -76,8 +76,16 @@ export class AppServices {
     return services;
   }
 
-  getBySlug(slug: string) {
-    return this.appServiceRepository.findOne({ where: { slug } });
+  async getBySlug(slug: string): Promise<AppService | null> {
+    const key = `${this.CACHE_KEY}:${slug}`;
+    const cached = await this.cacheService.getCache<AppService>(key);
+
+    if (cached) return cached;
+
+    const service = await this.appServiceRepository.findOne({ where: { slug } });
+
+    await this.cacheService.setCache({ key, data: service, expire: 0 });
+    return service;
   }
 
   async update(id: string, data: Partial<AppService>) {
@@ -91,6 +99,7 @@ export class AppServices {
   }
 
   private async invalidateCache() {
-    await this.cacheService.delCache(this.CACHE_KEY);
+    // delete all cache related to app services
+    await this.cacheService.deleteByPattern(`${this.CACHE_KEY}:*`);
   }
 }

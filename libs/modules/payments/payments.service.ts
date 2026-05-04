@@ -1,6 +1,7 @@
 import { CacheService } from '@modules/cache/cache.service';
 import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
 import { MonitoringService } from '@modules/monitoring';
+import { RedlockClient } from '@modules/redlock/redlock.client';
 import { WalletService } from '@modules/wallet/wallet.service';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
@@ -14,8 +15,8 @@ import { NotValidServerError } from '@shared/errors/server/not-valid.error';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { Queue } from 'bullmq';
 import { DataSource, Repository } from 'typeorm';
-import { PaymentProviderFactory } from '../factories/payment-provider.factory';
-import { CreateOrderResult, CreatePayment } from '../interfaces/payment-provider.interface';
+import { PaymentProviderFactory } from './factories/payment-provider.factory';
+import { CreateOrderResult, CreatePayment, WebhookResult } from './interfaces/payment-provider.interface';
 
 export interface CreateOrderResponse extends CreateOrderResult {
   topupId?: string;
@@ -29,11 +30,16 @@ export class PaymentsService {
     private readonly walletService: WalletService,
     private readonly monitoring: MonitoringService,
     private readonly cacheService: CacheService,
+    private readonly redlock: RedlockClient,
     private readonly providerFactory: PaymentProviderFactory,
     @InjectQueue(NOTIFICATION_QUEUE) private readonly notificationQueue: Queue,
-    @InjectRepository(WalletTopups) private readonly walletTopupRespository: Repository<WalletTopups>,
+    @InjectRepository(WalletTopups) private readonly walletTopupRepository: Repository<WalletTopups>,
   ) {
     // console.log(this.dataSource.entityMetadatas.map((e) => e.name));
+  }
+
+  private isTerminalStatus(status: PaymentStatus): boolean {
+    return status === PaymentStatus.SUCCESS || status === PaymentStatus.FAILED || status === PaymentStatus.REFUNDED;
   }
 
   async createOrder(createPaymentDto: CreatePayment): Promise<CreateOrderResponse> {
@@ -43,8 +49,8 @@ export class PaymentsService {
 
     const newAmount = typeof result.amount === 'string' ? parseInt(result.amount, 10) : result.amount;
 
-    const payment = await this.walletTopupRespository.save(
-      this.walletTopupRespository.create({
+    const payment = await this.walletTopupRepository.save(
+      this.walletTopupRepository.create({
         referenceId: createPaymentDto.referenceId,
         userId: createPaymentDto.userId,
         gateway: createPaymentDto.gateway,
@@ -113,56 +119,95 @@ export class PaymentsService {
           context: 'PaymentsService.handleWebhook',
           data: { gateway, idempotencyKey },
         });
-        return; // return 200 — Cashfree won't retry again
+        return;
       }
     }
 
     const result = provider.processWebhook(payload);
 
-    // console.log('webhook result', result);
+    // acquire lock
+    const lockKey = `lock:webhook:${result.gatewayOrderId}`;
+    const lock = await this.redlock.lock([lockKey], 10_000);
 
-    if (result.status !== PaymentStatus.SUCCESS) return;
+    try {
+      await this.processWebhook(result, gateway, idempotencyKey);
+    } finally {
+      await this.redlock.unlock(lock);
+    }
+  }
 
-    const payment = await this.walletTopupRespository.findOne({
+  private async processWebhook(result: WebhookResult, gateway: PaymentGateway, idempotencyKey?: string) {
+    const payment = await this.walletTopupRepository.findOne({
       where: { gatewayOrderId: result.gatewayOrderId },
     });
 
-    console.log('repository wallet_topups', payment);
-
     if (!payment) {
       this.monitoring.warn('Webhook for unknown order', {
-        context: 'WalletLoadService.handleWebhook',
+        context: 'PaymentsService.processWebhookWithLock',
         data: { gatewayOrderId: result.gatewayOrderId },
       });
       return;
     }
 
-    // 5. Idempotency — already processed
-    if (payment.status === PaymentStatus.SUCCESS) {
-      this.monitoring.info('Duplicate webhook ignored', {
-        context: 'WalletLoadService.handleWebhook',
-        data: { paymentId: payment.id },
+    if (this.isTerminalStatus(payment.status)) {
+      this.monitoring.info('Webhook ignored — payment already in terminal state', {
+        context: 'PaymentsService.processWebhookWithLock',
+        data: { paymentId: payment.id, status: payment.status },
       });
       return;
     }
 
-    // 6. Credit wallet + mark payment success — single Postgres transaction
+    if (result.status !== PaymentStatus.SUCCESS) {
+      const isRefunded = result.status === PaymentStatus.REFUNDED;
 
-    // console.log('Crediting wallet + marking payment success — starting single Postgres transaction');
+      await this.walletTopupRepository.update(payment.id, {
+        status: isRefunded ? PaymentStatus.REFUNDED : PaymentStatus.FAILED,
+        gatewayPaymentId: result.gatewayPaymentId || null,
+      });
 
+      this.monitoring.info('Payment marked as failed', {
+        context: 'PaymentsService.handleFailedPayment',
+        data: {
+          paymentId: payment.id,
+          userId: payment.userId,
+          amount: payment.amount,
+          status: isRefunded ? PaymentStatus.REFUNDED : PaymentStatus.FAILED,
+          gateway,
+        },
+      });
+
+      await this.notificationQueue.add('single-notification', {
+        type: NotificationJobType.SINGLE,
+        payload: {
+          userId: payment.userId,
+          channel: NotificationChannel.PUSH,
+          category: NotificationCategory.WALLET,
+          title: isRefunded ? 'Payment Refunded' : 'Payment Failed',
+          content: isRefunded
+            ? `₹${payment.amount} has been refunded to your wallet.`
+            : `Your payment of ₹${payment.amount} could not be processed.`,
+        } as NotificationPayload,
+      });
+      return;
+    }
+
+    // used same Entity Manager for all the operations to ensure atomicity
     await this.dataSource.transaction(async (em) => {
       await em.update(WalletTopups, payment.id, {
         status: PaymentStatus.SUCCESS,
         gatewayPaymentId: result.gatewayPaymentId,
       });
 
-      await this.walletService.creditWallet({
-        userId: payment.userId,
-        amount: payment.amount,
-        description: payment.description || `Wallet load via ${gateway}`,
-        reference: payment.id,
-        idempotencyKey: `load:${payment.id}`,
-      });
+      await this.walletService.creditWallet(
+        {
+          userId: payment.userId,
+          amount: payment.amount,
+          description: `Wallet load via ${gateway}`,
+          reference: payment.id,
+          idempotencyKey: `load:${payment.id}`,
+        },
+        em,
+      );
     });
 
     if (idempotencyKey) {
@@ -170,9 +215,6 @@ export class PaymentsService {
       await this.cacheService.setCache({ key: redisKey, data: '1', expire: 72 * 60 * 60 });
     }
 
-    // 7. Notify user — outside transaction, non-critical
-
-    console.log('completed transation commit!!! sending notification to user');
     await this.notificationQueue.add('single-notification', {
       type: NotificationJobType.SINGLE,
       payload: {
@@ -180,13 +222,13 @@ export class PaymentsService {
         channel: NotificationChannel.PUSH,
         category: NotificationCategory.WALLET,
         title: 'Wallet Credited',
-        content: `Your wallet has been credited with ₹${payment.amount}.`,
+        content: `₹${payment.amount} has been added to your wallet.`,
       } as NotificationPayload,
     });
 
-    this.monitoring.info('Wallet credited via payment webhook', {
-      context: 'WalletLoadService.handleWebhook',
-      data: { paymentId: payment.id, userId: payment.userId, amount: payment.amount },
+    this.monitoring.info('Wallet credited via webhook', {
+      context: 'PaymentsService.processWebhookWithLock',
+      data: { paymentId: payment.id, userId: payment.userId, amount: payment.amount, gateway },
     });
   }
 }

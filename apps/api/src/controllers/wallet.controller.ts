@@ -1,4 +1,4 @@
-import { PaymentsService } from '@modules/payments/services/payments.service';
+import { PaymentsService } from '@modules/payments/payments.service';
 import { WalletLedgerService } from '@modules/wallet/wallet-ledger.service';
 import { WalletService } from '@modules/wallet/wallet.service';
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
