@@ -1,214 +1,248 @@
-# Notification System Documentation
+# Notification Service Documentation
 
 ## Overview
-A simple, efficient notification system for the OneWallet backend application that supports multiple notification channels and queue-based processing for scalability.
+
+A production-grade notification system that handles multi-channel delivery (Email, SMS, Push, In-App) with queue-based processing for scalability.
 
 ## Architecture
+```
+┌─────────────────────────────────────────────────────────────────┐
+│ Notification Service                                            │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                 │
+│ NotificationService (Core Logic)                                │
+│ ├── sendNotification() — single immediate send                  │
+│ ├── sendNotificationDirect() — used by queue processor          │
+│ ├── sendToMultipleUsers() — intelligent single/bulk routing     │
+│ ├── getUserNotifications() — fetch with pagination              │
+│ └── markAsRead() / markAllAsRead() — read tracking              │
+│                                                                 │ 
+│ Channels (Delivery)                                             │
+│ ├── PushService — Firebase FCM to mobile devices                │
+│ ├── EmailService — SMTP email delivery                          │
+│ ├── SmsService — SMS provider integration                       │
+│ └── InAppService — Database + Socket.io broadcast (TODO)        │
+│                                                                 │
+│ Queue System (Async Processing)                                 │
+│ ├── NotificationQueueService — enqueue jobs                     │
+│ ├── NotificationQueueProcessor — worker (BullMQ)                │
+│ ├── NotificationHandlerFactory — route job types                │
+│ ├── SingleNotificationHandler — 1 user delivery                 │
+│ └── BulkNotificationHandler — batch delivery with progress      │
+│                                                                 │
+│ Database                                                        │
+│ ├── notifications table — delivery records & status             │
+│ └── notification_preferences table — user settings              │
+│                                                                 │
+└─────────────────────────────────────────────────────────────────┘
+```
+### Send Flow (Single Notification)
 
-### Core Components
+#### Direct Send Path (< 50 users)
 
-#### 1. **NotificationService**
-Main service for handling notifications with automatic routing based on user count:
-- **Small notifications (≤10 users)**: Direct sending
-- **Medium notifications (11-50 users)**: Queue with priority
-- **Large notifications (>50 users)**: Background queue processing
+API or Service calls:
+```notificationService.sendToMultipleUsers(['user1', 'user2'], payload)```
 
-#### 2. **NotificationQueueProcessor** 
-Handles queued notifications with three job types:
-- `single`: Individual user notifications
-- `bulk`: Multiple users (batch processing)
-- `broadcast`: All active users (with database pagination)
+↓ (if count ≤ 50)
 
-#### 3. **NotificationChannels**
-- **PUSH**: Mobile push notifications via Firebase/APNS
-- **EMAIL**: Email notifications (future)
-- **SMS**: SMS notifications (future)
+Loop through userIds:
 
-## Database Schema
+1. Check user exists (UsersService.findById)
+2. Check notification preference enabled (preferenceRepository)
+3. Create Notification record (status: PENDING)
+4. Get channel handler (e.g., PushService)
+5. Call channel.send(notification)
+   - PushService: fetch device tokens → Firebase.send() → status: SENT/FAILED
+   - EmailService: build template → SMTP → status: SENT/FAILED
+   - SmsService: provider API → status: SENT/FAILED
+   - InAppService: emit Socket.io → status: SENT
+6. Update notification status in DB
+7. Emit event: 'notification.sent' or 'notification.failed'
 
-### Notification Entity
+#### Queued Path (> 50 users)
+
+API calls:
+```notificationService.sendToMultipleUsers(['user1', 'user2', ...300+], payload)```
+
+↓ (if count > 50)
+
+Enqueue bulk job:
+```queueService.queueBulkNotification(userIds, payload)```
+
+↓ (BullMQ Redis queue)
+
+Background Worker processes:
+
+1. NotificationQueueProcessor receives job
+2. NotificationHandlerFactory.getHandler(BULK)
+3. BulkNotificationHandler.handle(job)
+   - Split into batches (default 100)
+   - For each batch:
+     - Promise.allSettled() parallel sends
+     - Track processed/failed counts
+     - updateProgress() for monitoring
+   - Log: "Bulk: 98 sent, 2 failed"
+
+
+Return result to queue (BullMQ stores completion state)
+
+## Key Methods
+
+1. ```sendNotification(payload)```
+   Single synchronous send
+   Checks user preferences → creates DB record → sends via channel
+   Returns: Notification entity with updated status
+   When to use: API endpoints, immediate delivery needed
+2. ```sendToMultipleUsers(userIds, payload)```
+   Smart routing (direct if ≤50, queue if >50)
+   Returns: { queued: boolean; jobId?: string }
+   When to use: Broadcasting, bulk operations
+3. ```getUserNotifications(userId, page, limit, channel?, category?)```
+   Paginated fetch from DB
+   Optional filters by channel or category
+   Returns: PaginatedResponseDto<Notification>
+   When to use: Notification list API endpoint
+4. ```markAsRead(notificationId, userId)```
+   Updates status to READ + sets readAt timestamp
+   Single notification marking
+   When to use: User clicks on notification
+5. ```markAllAsRead(userId)```
+   Bulk mark operation (SQL UPDATE)
+   Marks all SENT/DELIVERED as READ
+   When to use: "Mark all as read" button
+
+### Database Schema
+```
+id (uuid)
+userId (string) — indexed
+channel (enum: email, sms, push, in_app)
+category (enum: transaction, security, promotional, system, wallet, recharge)
+title (string)
+content (text)
+actionUrl (nullable) — deep link for in-app actions
+metadata (json) — custom data
+status (enum: pending, sent, delivered, failed, read, partially_sent)
+sentAt (datetime, nullable)
+readAt (datetime, nullable)
+errorMessage (text, nullable)
+createdAt (timestamp)
+```
+Indexes:
+
+- (userId, status) — for fetching unread
+- (userId, channel) — for filtering
+- (userId, createdAt) — for sorting
+
+`notification_preferences` table
+```
+id (uuid)
+userId (string)
+channel (enum)
+category (enum)
+enabled (boolean) — default: true
+createdAt (timestamp)
+```
+Composite: unique(userId, channel, category)
+
+### Queue Job Types
+
 ```typescript
 {
-  id: string,
-  userId: string,
+  "type": "SINGLE",
+  "payload": {
+    "userId": "user-123",
+    "channel": "push",
+    "category": "transaction",
+    "title": "Payment received",
+    "content": "₹500 credited",
+    "actionUrl": "/transactions/tx-123",
+    "metadata": { "transactionId": "tx-123" }
+  }
+}
+```
+
+Processing: SingleNotificationHandler → sendNotificationDirect()
+
+### BULK Job
+
+```typescript
+{
+  "type": "BULK",
+  "userIds": ["user-1", "user-2", ...],
+  "basePayload": { "channel", "title", ... },
+  "batchSize": 100
+}
+```
+
+### Event Emissions
+
+After sending, NotificationService emits events via EventEmitter2:
+
+`notification.sent`
+
+```typescript
+{
+  notificationId: string,
   channel: NotificationChannel,
-  category: NotificationCategory,
-  title: string,
-  content: string,
-  actionUrl?: string,
-  metadata?: object,
-  status: NotificationStatus,
-  readAt?: Date,
-  createdAt: Date,
-  updatedAt: Date
+  userId: string
 }
 ```
 
-### NotificationPreference Entity
+Used for: Analytics, webhooks, follow-up actions
+`notification.failed`
+
 ```typescript
 {
-  id: string,
-  userId: string,
-  category: NotificationCategory,
+  notificationId: string,
   channel: NotificationChannel,
-  enabled: boolean,
-  createdAt: Date,
-  updatedAt: Date
+  userId: string,
+  error: string
 }
 ```
 
-## Usage Examples
+## User Preferences
 
-### Single Notification
+Users can disable notifications per channel + category combination:
+
 ```typescript
-await notificationService.sendNotification({
-  userId: 'user-123',
-  channel: NotificationChannel.PUSH,
-  category: NotificationCategory.TRANSACTION,
-  title: 'Payment Received',
-  content: 'You received $50 from John Doe',
-  actionUrl: '/transactions/abc123'
+// Disable push for promotional
+updateUserPreferences(userId, [{ channel: 'push', category: 'promotional', enabled: false }]);
+
+// Check before sending
+preference = preferenceRepository.findOne({
+  userId,
+  category,
+  channel,
 });
-```
 
-### Bulk Notification
-```typescript
-const userIds = ['user-1', 'user-2', 'user-3'];
-await notificationService.sendBulkNotification(userIds, {
-  channel: NotificationChannel.PUSH,
-  category: NotificationCategory.SYSTEM,
-  title: 'System Maintenance',
-  content: 'Scheduled maintenance tonight from 2-4 AM'
-});
-```
-
-### Broadcast Notification
-```typescript
-await notificationService.sendBroadcastNotification({
-  channel: NotificationChannel.PUSH,
-  category: NotificationCategory.ANNOUNCEMENT,
-  title: 'New Feature Available',
-  content: 'Check out our new budgeting tools!'
-});
-```
-
-## Queue Processing
-
-### Job Types
-
-#### Single Job
-```typescript
-{
-  type: 'single',
-  payload: NotificationPayload
+if (preference && !preference.enabled) {
+  throw new Error('Channel disabled for user');
 }
 ```
 
-#### Bulk Job  
-```typescript
-{
-  type: 'bulk',
-  userIds: string[],
-  basePayload: Omit<NotificationPayload, 'userId'>,
-  batchSize: 100
-}
+### Status Lifecycle
+```
+PENDING 
+  -> SENT (success) → READ (user opens)
+  -> DELIVERED (intermediate state for some channels)
+  -> PARTIALLY_SENT (some devices failed)
+  -> FAILED (all attempts failed)
 ```
 
-#### Broadcast Job
-```typescript
-{
-  type: 'broadcast',
-  basePayload: Omit<NotificationPayload, 'userId'>
-}
-```
+#### Performance Notes
+  1. Batch Processing: Bulk jobs split into configurable batches to avoid memory spikes
+  2. Retry Logic: BullMQ retries failed jobs with exponential backoff (3 attempts, 5s delay)
+  3. DB Indexes: Queries optimized for (userId, status) and (userId, channel)
+  4. Queue Storage: Redis-backed (production-ready)
+  5. Progress Tracking: Bulk jobs report progress % to queue (useful for monitoring)
 
-### Database Pagination for Broadcasts
-For large user bases, broadcasts use efficient pagination:
 
-1. Fetch users in chunks of 1000
-2. Process each chunk as a bulk job
-3. Add delays between queries to prevent DB overload
-4. Continue until all users processed
+#### Configuration
+Located in ```apps/notification/.env```:
 
-```typescript
-// Example user query (implement in getUserBatch method)
-SELECT user.id 
-FROM users user 
-WHERE user.isActive = true 
-  AND user.notificationsEnabled = true
-ORDER BY user.id
-LIMIT 1000 OFFSET 0;
-```
+  * REDIS_HOST/PORT — BullMQ and cache
+  * POSTGRES_* — TypeORM database
+  * FIREBASE_* — Push notification credentials
+  * SMTP_* — Email service (future)
+  * SMS_PROVIDER_* — SMS service (future)
 
-## Configuration
-
-### Queue Settings
-- **Job Attempts**: 3 retries with exponential backoff
-- **Job Cleanup**: Keep last 100 completed, 50 failed jobs
-- **Stalled Jobs**: Check every 30 seconds
-- **Batch Size**: 100 notifications per bulk job chunk
-
-### Performance Optimization
-- Database indexing on `(isActive, notificationsEnabled, id)`
-- Connection pooling for high throughput
-- Queue priority for urgent notifications
-- Graceful error handling with retry logic
-
-## Monitoring & Logging
-
-Uses `MonitoringService` for all logging:
-- **Info**: Job processing status, completion metrics
-- **Debug**: Database query details, batch information  
-- **Error**: Failed notifications, job errors with context
-- **Warn**: Performance issues, rate limiting
-
-## Error Handling
-
-### Notification Failures
-- Individual notification failures don't stop bulk processing
-- Failed notifications are logged with user context
-- Retry logic with exponential backoff
-- Dead letter queue for persistent failures
-
-### Database Issues
-- Connection timeouts handled gracefully
-- Query errors logged with full context
-- Automatic retry for transient issues
-- Circuit breaker for sustained failures
-
-## Security & Privacy
-
-- User preferences respected for all channels
-- Sensitive data excluded from logs
-- Rate limiting to prevent spam
-- User consent validation before sending
-
-## Future Enhancements
-
-1. **Email Channel**: SMTP integration with templates
-2. **SMS Channel**: Twilio/AWS SNS integration  
-3. **In-App Notifications**: Real-time WebSocket delivery
-4. **Analytics**: Open rates, click tracking
-5. **A/B Testing**: Message variants and effectiveness
-6. **Templates**: Dynamic content with variables
-7. **Scheduling**: Delayed and recurring notifications
-
-## Development Guidelines
-
-1. Use `MonitoringService` for all logging (not `Logger`)
-2. Use `timer()` from `@shared/helpers/utils` for delays
-3. Use `CacheService` for any caching needs
-4. Follow "clean & easy to understand" code principles
-5. Add comprehensive error handling
-6. Include user context in all logs
-7. Test with various user volumes
-
-## API Endpoints
-
-- `POST /notifications/send` - Send single notification
-- `POST /notifications/bulk` - Send bulk notifications  
-- `POST /notifications/broadcast` - Send broadcast notification
-- `GET /notifications/:userId` - Get user notifications
-- `PUT /notifications/:id/read` - Mark notification as read
-- `GET /notifications/preferences/:userId` - Get user preferences
-- `PUT /notifications/preferences/:userId` - Update user preferences
