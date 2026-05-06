@@ -58,10 +58,12 @@ export class SearchService {
           score += 5;
         }
 
-        // personalization (example)
-        if (user?.extraData?.lastUsed === r.item.id) {
-          score += 10;
-        }
+        //TODO: personalization based on user behavior, preferences, etc. For example,
+        // if we have user data on last used services, we can boost those items in search results.
+        // personalization (example) - will implement later
+        // if (user?.extraData?.lastUsed === r.item.id) {
+        //   score += 10;
+        // }
 
         return {
           ...r.item,

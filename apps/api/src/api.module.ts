@@ -3,10 +3,12 @@ import { AuthModule } from '@modules/auth';
 import { BannersModule } from '@modules/banners/banners.module';
 import { PaymentsModule } from '@modules/payments/payments.module';
 import { SearchModule } from '@modules/search/search.module';
+import { SessionModule } from '@modules/session/session.module';
 import { UsersModule } from '@modules/users/users.module';
 import { WalletModule } from '@modules/wallet/wallet.module';
 import { BullModule } from '@nestjs/bullmq';
-import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { ClassSerializerInterceptor, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { NOTIFICATION_QUEUE_CONFIG } from '@shared/constants';
 import { JwtMiddleware } from '@shared/middlewares/jwt.middleware';
 import { AppServicesController } from './controllers/app-services.controller';
@@ -26,6 +28,7 @@ import { WebhookController } from './controllers/webhook.controller';
     PaymentsModule,
     SearchModule,
     AppServiceModule,
+    SessionModule,
     BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG),
   ],
   controllers: [
@@ -37,7 +40,12 @@ import { WebhookController } from './controllers/webhook.controller';
     AppServicesController,
     WebhookController,
   ],
-  providers: [],
+  providers: [
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: ClassSerializerInterceptor,
+    },
+  ],
 })
 export class ApiModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

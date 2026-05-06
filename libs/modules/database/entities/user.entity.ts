@@ -1,5 +1,4 @@
 import { Wallet } from '@modules/database/entities/wallet.entity';
-import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
 import * as bcrypt from 'bcrypt';
 import { Exclude } from 'class-transformer';
@@ -92,59 +91,11 @@ export class User {
   @OneToMany(() => NotificationPreference, (preference) => preference.user)
   notificationPreferences: NotificationPreference[];
 
-  @Column({ type: 'json', nullable: true })
-  notificationSettings: {
-    emailNotifications: boolean;
-    pushNotifications: boolean; // for now we will use push for mobile
-    smsNotifications: boolean;
-    inAppNotifications: boolean;
-    transactionAlerts: boolean;
-    securityAlerts: boolean;
-    promotionalAlerts: boolean;
-  };
-
   @OneToMany(() => UserDevice, (device) => device.user, { cascade: true })
   devices: UserDevice[];
 
   @Column({ default: 0 })
   tokenVersion: number;
-
-  @Column({ nullable: true })
-  refreshToken: string;
-
-  canReceiveNotification(channel: NotificationChannel, category: NotificationCategory): boolean {
-    if (!this.notificationSettings) return true;
-
-    const channelEnabled = this.notificationSettings[`${channel.toString()}Notifications`];
-    const categoryEnabled = this.notificationSettings[`${category.toString()}Alerts`];
-
-    return channelEnabled !== false && categoryEnabled !== false;
-  }
-
-  addDevice(deviceData: Partial<UserDevice>): UserDevice {
-    const device = new UserDevice();
-    Object.assign(device, {
-      ...deviceData,
-      user: this,
-      lastActiveAt: new Date(),
-      isActive: true,
-    });
-
-    if (!this.devices) {
-      this.devices = [];
-    }
-
-    this.devices.push(device);
-    return device;
-  }
-
-  async invalidateDevice(deviceToken: string) {
-    const device = this.devices?.find((d) => d.deviceToken === deviceToken);
-    if (device) {
-      device.isActive = false;
-      device.invalidatedAt = new Date();
-    }
-  }
 
   getActiveDevices(): UserDevice[] {
     return this.devices?.filter((d) => d.isActive) || [];

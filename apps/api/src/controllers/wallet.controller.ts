@@ -67,9 +67,9 @@ export class WalletController {
       description: 'Wallet top-up',
     };
 
-    if (payload.gateway === PaymentGateway.CASHFREE) {
-      payload['phone'] = req.user.phone;
-    }
+    // if (payload.gateway === PaymentGateway.CASHFREE) {
+    //   payload['phone'] = req.user.phone;
+    // }
 
     const response = await this.paymentsService.createOrder(payload);
 

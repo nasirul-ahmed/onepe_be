@@ -35,7 +35,7 @@ export class UsersService {
   async findById(id: string, select?: string[]): Promise<User | null> {
     const query: any = { where: { id } };
 
-    if (select.length > 0) {
+    if (select?.length > 0) {
       query['select'] = select;
     }
 

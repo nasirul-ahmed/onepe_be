@@ -16,7 +16,7 @@ import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
 import { OtpType } from '@shared/enums/otp-type.enum';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { Request, Response } from 'express';
-import { RefreshTokenDto, RequestOtpDto } from '../dtos/auth.dto';
+import { RequestOtpDto } from '../dtos/auth.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -60,18 +60,18 @@ export class AuthController {
   async refreshTokens(
     @Req() req: Request,
     @Res({ passthrough: true }) response: Response,
-    @Body() refreshTokenDto?: RefreshTokenDto,
+    @Body() body?: { userId: string; refreshToken?: string },
   ) {
-    const oldRefreshToken = req.cookies?.refreshToken || refreshTokenDto?.refreshToken;
+    const sessionId = req.cookies?.refreshToken || body?.refreshToken;
+    const userId = body?.userId;
 
-    if (!oldRefreshToken) {
+    if (!sessionId || !userId) {
       throw new UnauthorizedException({
-        message: 'Refresh token not found',
+        message: 'Invalid refresh request: missing credentials',
         code: ErrorCodes.REFRESH_TOKEN_NOT_FOUND,
       });
     }
-
-    const newTokens = await this.authService.refreshToken(oldRefreshToken);
+    const newTokens = await this.authService.refreshToken(sessionId, userId);
 
     response.cookie('refreshToken', newTokens.refresh_token, {
       httpOnly: true,
@@ -92,18 +92,18 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   async logout(@Req() req: Request, @Res({ passthrough: true }) response: Response) {
-    const refreshToken = req.cookies?.refreshToken;
+    const sessionId = req.cookies?.refreshToken;
+    const user = req.user;
 
-    if (refreshToken) {
-      await this.authService.logout(refreshToken);
+    if (sessionId && user?.id) {
+      await this.authService.logout(sessionId, user.id);
     }
-
     response.clearCookie('refreshToken', {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'strict',
       path: '/',
-      domain: process.env.COOKIE_DOMAIN || undefined,
+      // domain: process.env.COOKIE_DOMAIN || undefined,
     });
 
     return {

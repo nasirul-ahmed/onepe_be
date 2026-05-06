@@ -18,4 +18,5 @@ export interface IAsyncStorageData {
   source: string;
   userAgent: string;
   ip: string;
+  fingerprint?: string;
 }

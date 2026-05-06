@@ -44,7 +44,7 @@ export class OTPService {
     await this.otpRepository.save(otpEntity);
 
     await this.cacheService.setCache({
-      key: `otp_rate_${identifier}_${type}`,
+      key: `otp_rate:${identifier}:${type}`,
       data: Date.now(),
       expire: expiresIn,
     });
@@ -116,7 +116,7 @@ export class OTPService {
   }
 
   private async checkRateLimit(identifier: string, type: OtpType): Promise<void> {
-    const lastOtp = await this.cacheService.getCache<number>(`otp_rate_${identifier}_${type}`);
+    const lastOtp = await this.cacheService.getCache<number>(`otp_rate:${identifier}:${type}`);
 
     if (lastOtp) {
       const timeSinceLastOtp = Date.now() - lastOtp;

@@ -13,20 +13,13 @@ export class UserController {
 
   @Get('profile')
   // @IsAuthenticated(true)
-  getProfile(@Req() req: AuthenticatedRequest) {
-    const user = req.user;
+  async getProfile(@Req() req: AuthenticatedRequest) {
+    const user = await this.userService.findById(req.user.id);
 
     if (!user || !user.id) {
       throw new NotAuthenticatedClientError({ context: this, message: 'User not authenticated' });
     }
 
-    return {
-      user: {
-        id: user.id,
-        phone: user.phone,
-        role: user.role,
-        authMethod: user.authMethod,
-      },
-    };
+    return { user };
   }
 }

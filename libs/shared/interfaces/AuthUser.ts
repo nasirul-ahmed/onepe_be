@@ -2,13 +2,8 @@ import { AuthMethod } from '@shared/enums/user-enums';
 
 export interface AuthUser {
   id: string;
-  email?: string;
-  phone?: string;
+  sessionId: string;
   role: string;
-  isAdmin: boolean;
+  isAdmin?: boolean;
   authMethod?: AuthMethod;
-  tokenVersion?: number;
-  iat?: number;
-  exp?: number;
-  extraData?: Record<string, any>;
 }

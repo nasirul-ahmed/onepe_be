@@ -1,6 +1,6 @@
 import { User } from '@modules/database/entities/user.entity';
 import { JWTService } from '@modules/jwt/jwt.service';
-import { LocalCacheService } from '@modules/local-cache/localCache.service';
+import { SessionService } from '@modules/session/session.service';
 import { MonitoringService } from '@monitoring';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
@@ -10,26 +10,28 @@ import { ErrorCodes } from '@shared/constants/error-codes';
 import { NotificationJobType } from '@shared/enums/notification-queue.enum';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { OtpType } from '@shared/enums/otp-type.enum';
-import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
+import { UserRole, UserStatus } from '@shared/enums/user-enums';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { AuthUser } from '@shared/interfaces/AuthUser';
+import { ISession } from '@shared/interfaces/ISession';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
-import * as bcrypt from 'bcrypt';
 import { Queue } from 'bullmq';
 import { ASYNC_STORAGE, asyncLocalStorage } from 'core/async-storage';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
 import { OTPService } from './services/otp.service';
+import { generateUUid } from '@shared/helpers/utils';
 
 @Injectable()
 export class AuthService {
+  private readonly SESSION_TTL = 30 * 24 * 60 * 60; // 30 days in seconds
   constructor(
     private readonly monitor: MonitoringService,
     private readonly usersService: UsersService,
     private readonly jwtService: JWTService,
     private readonly otpService: OTPService,
-    private readonly localCacheService: LocalCacheService,
+    private readonly sessionService: SessionService,
     @InjectRepository(User) private readonly userRepository: Repository<User>,
     @InjectQueue(NOTIFICATION_QUEUE) private readonly notificationQueue: Queue,
   ) {}
@@ -98,7 +100,59 @@ export class AuthService {
       });
     }
 
-    if (user.status === 'pending_verification') {
+    const { fingerprint, ...meta } = asyncLocalStorage.getStore()?.get(ASYNC_STORAGE);
+
+    const existingSessions: ISession[] = await this.sessionService.getAllActiveSessions(user.id);
+    const knownDevices = existingSessions.filter((s) => s.deviceInfo.fingerprint === fingerprint);
+
+    const isNewDevice = knownDevices.length === 0;
+
+    if (isNewDevice && existingSessions.length > 0) {
+      // notify user's about suspicious activity on their acc
+      await this.notificationQueue.add('single-notification', {
+        type: NotificationJobType.SINGLE,
+        payload: {
+          userId: user.id,
+          channel: NotificationChannel.PUSH,
+          category: NotificationCategory.SECURITY,
+          title: 'New Device Login Detected',
+          content: `Your account was accessed from a new ${meta.platform} device. If this wasn't you, please secure your account immediately.`,
+          metadata: {
+            method: 'mobile_login',
+            requestId: meta.requestId,
+            deviceFingerprint: fingerprint,
+            devicePlatform: meta.platform,
+            ip: meta.ip,
+            timestamp: new Date().toISOString(),
+          },
+        } as NotificationPayload,
+      });
+
+      this.monitor.warn(`New device login for user ${user.id}: ${fingerprint}`);
+
+      // For Security purpose: Revoking all existing sessions on new device
+      await this.sessionService.revokeAll(user.id);
+    }
+
+    const sessionId = generateUUid();
+
+    const sessionData: ISession = {
+      userId: user.id,
+      sessionId,
+      role: user.role,
+      tokenVersion: user.tokenVersion,
+      createdAt: Date.now(),
+      deviceInfo: {
+        ip: meta.ip,
+        platform: meta.platform,
+        fingerprint: fingerprint,
+        userAgent: meta.userAgent?.substring(0, 200)
+      },
+    };
+
+    await this.sessionService.create(sessionData, this.SESSION_TTL);
+
+    if (user.status === UserStatus.PENDING_VERIFICATION) {
       await this.usersService.updateStatus(user.id, UserStatus.ACTIVE);
     }
 
@@ -106,19 +160,14 @@ export class AuthService {
 
     const payload: AuthUser = {
       id: user.id,
-      phone: user.phone,
+      sessionId,
       role: user.role,
-      authMethod: AuthMethod.MOBILE,
       isAdmin: user.role === UserRole.CMS,
-      tokenVersion: user.tokenVersion,
     };
 
-    const accessToken = this.jwtService.generateToken(payload);
-    const refreshToken = this.jwtService.generateRefreshToken(payload);
-
     return {
-      access_token: accessToken,
-      refresh_token: refreshToken,
+      access_token: this.jwtService.generateToken(payload),
+      refresh_token: sessionId,
       user: {
         id: user.id,
         email: user.email,
@@ -130,95 +179,47 @@ export class AuthService {
     };
   }
 
-  async refreshToken(oldRefreshToken: string) {
+  async refreshToken(userId: string, sessionId: string) {
     try {
-      const isBlacklisted = await this.isBlacklisted(oldRefreshToken);
-      if (isBlacklisted) {
-        throw new NotValidClientError({
-          message: 'Token is blacklisted',
-          code: ErrorCodes.TOKEN_BLACKLISTED,
-          context: {},
-        });
+      const session = await this.sessionService.get(userId, sessionId);
+
+      if (!session) {
+        throw new Error('Session expired or revoked');
       }
 
-      const payload = await this.jwtService.verifyRefreshToken(oldRefreshToken);
+      const user = await this.userRepository.findOne({
+        where: { id: session.userId },
+        select: ['id', 'tokenVersion', 'role'],
+      });
 
-      const issuedAt = new Date(payload.iat * 1000);
-      const daysSinceIssued = (Date.now() - issuedAt.getTime()) / (1000 * 60 * 60 * 24);
-
-      if (daysSinceIssued > 30) {
-        throw new Error('Token too old, please login again');
-      }
-
-      const user = await this.userRepository.findOne({ where: { id: payload.id } });
-
-      if (!user || !user.refreshToken) {
-        throw new Error('Invalid refresh token');
-      }
-
-      const isValid = await bcrypt.compare(oldRefreshToken, user.refreshToken);
-      if (!isValid) {
-        throw new Error('Invalid refresh token');
-      }
-
-      if (user.tokenVersion !== payload.tokenVersion) {
-        throw new Error('Token version mismatch - user logged out from all devices');
+      if (!user || user.tokenVersion !== session.tokenVersion) {
+        await this.sessionService.revoke(sessionId, session.userId);
+        throw new Error('Session invalidated globally');
       }
 
       const newPayload: AuthUser = {
         id: user.id,
-        phone: user.phone,
+        sessionId: session.sessionId,
         role: user.role,
-        authMethod: AuthMethod.MOBILE,
-        tokenVersion: user.tokenVersion,
         isAdmin: user.role === UserRole.CMS,
       };
 
-      const newAccessToken = this.jwtService.generateToken(newPayload);
-      const newRefreshToken = this.jwtService.generateRefreshToken(newPayload);
-
-      const hashedNewRefreshToken = await bcrypt.hash(newRefreshToken, 10);
-
-      await this.userRepository.update({ id: user.id }, { refreshToken: hashedNewRefreshToken });
-
       return {
-        access_token: newAccessToken,
-        refresh_token: newRefreshToken,
+        access_token: this.jwtService.generateToken(newPayload),
+        refresh_token: sessionId,
       };
     } catch (error) {
       throw new Error('Invalid refresh token');
     }
   }
 
-  async logout(refreshToken: string) {
-    try {
-      const payload = await this.jwtService.verifyRefreshToken(refreshToken);
-      await this.userRepository.update({ id: payload.id }, { refreshToken: null });
-
-      await this.localCacheService.setCache({
-        key: `blacklist:${this.hashToken(refreshToken)}`,
-        data: true,
-        expire: 7 * 24 * 60 * 60, // 7 days in seconds
-      });
-
-      await this.localCacheService.delCache(`token:version:${payload.id}`);
-    } catch (error) {
-      throw new Error('Invalid refresh token');
-    }
+  async logout(userId: string, sessionId: string) {
+    await this.sessionService.revoke(userId, sessionId);
+    this.monitor.info(`User ${userId} logged out`);
   }
 
-  async isBlacklisted(refreshToken: string): Promise<boolean> {
-    const hashedToken = this.hashToken(refreshToken);
-    const result = await this.localCacheService.getCache(`blacklist:${hashedToken}`);
-    return !!result;
-  }
-
-  private hashToken(token: string): string {
-    return Buffer.from(token).toString('base64').substring(0, 32);
-  }
-
-  private async invalidateAllSessions(userId: string) {
+  async logoutAllDevices(userId: string) {
     await this.userRepository.increment({ id: userId }, 'tokenVersion', 1);
-    await this.localCacheService.delCache(`token:version:${userId}`);
+    await this.sessionService.revokeAll(userId);
   }
 }

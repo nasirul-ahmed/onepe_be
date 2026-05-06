@@ -1,5 +1,6 @@
 import { JWTService } from '@modules/jwt/jwt.service';
 import { LocalCacheService } from '@modules/local-cache/localCache.service';
+import { SessionService } from '@modules/session/session.service';
 import { UsersService } from '@modules/users/users.service';
 import { MonitoringService } from '@monitoring';
 import { Injectable, NestMiddleware } from '@nestjs/common';
@@ -7,6 +8,7 @@ import { ErrorCodes } from '@shared/constants';
 import { UserStatus } from '@shared/enums/user-enums';
 import { NotAuthenticatedClientError } from '@shared/errors/client/not-authenticated.error';
 import { AuthUser } from '@shared/interfaces/AuthUser';
+import { ISession } from '@shared/interfaces/ISession';
 import { NextFunction, Request, Response } from 'express';
 
 declare global {
@@ -20,13 +22,14 @@ declare global {
 
 @Injectable()
 export class JwtMiddleware implements NestMiddleware {
+  private readonly TOKEN_VERSION_CACHE_TTL = 60 * 60 * 24; // 24 hours
+
   constructor(
     private readonly jwtService: JWTService,
     private readonly userService: UsersService,
     private readonly monitoring: MonitoringService,
+    private readonly sessionService: SessionService,
     private readonly localCacheService: LocalCacheService,
-    // @InjectRepository(User) private readonly userRepository: Repository<User>,
-    // private readonly internalConfigService: InternalConfigService,
   ) {}
 
   async use(req: Request, res: Response, next: NextFunction) {
@@ -39,8 +42,18 @@ export class JwtMiddleware implements NestMiddleware {
           // req.user = await this.jwtService.verifyJwt(token, internalSecret);
         } else {
           const payload = await this.jwtService.verifyJwt(token);
+          const session = await this.sessionService.get(payload.id, payload.sessionId);
+          if (!session) {
+            req.authError = new NotAuthenticatedClientError({
+              context: this,
+              message: 'Session has been revoked or expired.',
+              code: ErrorCodes.TOKEN_EXPIRED,
+            });
 
-          const mismatchTokenVersion = await this.validateTokenVersion(payload);
+            return next();
+          }
+
+          const mismatchTokenVersion = await this.validateTokenVersion(session);
           if (mismatchTokenVersion) {
             req.authError = mismatchTokenVersion;
             return next();
@@ -65,20 +78,18 @@ export class JwtMiddleware implements NestMiddleware {
     return null;
   }
 
-  private async validateTokenVersion(payload: AuthUser): Promise<Error | null> {
-    const redisKey = `token:version:${payload.id}`;
+  private async validateTokenVersion(session: ISession): Promise<Error | null> {
+    const redisKey = `token:version:${session.userId}`;
 
     let storedVersion = await this.localCacheService.getCache<number>(redisKey);
 
-    // Cache miss — check DB
     if (storedVersion === null || storedVersion === undefined) {
-      const user = await this.userService.findById(payload.id, ['id', 'tokenVersion', 'status']);
+      const user = await this.userService.findById(session.userId, ['id', 'tokenVersion', 'status']);
 
-      // check if user deleted
       if (!user) {
         this.monitoring.warn('Token rejected — user not found', {
           context: 'JwtMiddleware.validateTokenVersion',
-          data: { userId: payload.id },
+          data: { userId: session.userId },
         });
         return new NotAuthenticatedClientError({
           context: this,
@@ -87,7 +98,6 @@ export class JwtMiddleware implements NestMiddleware {
         });
       }
 
-      // Account inactive or banned
       if (user.status === UserStatus.SUSPENDED || user.status === UserStatus.INACTIVE) {
         return new NotAuthenticatedClientError({
           context: this,
@@ -96,23 +106,22 @@ export class JwtMiddleware implements NestMiddleware {
         });
       }
 
-      // Warm Redis — next request skips DB
       await this.localCacheService.setCache({
         key: redisKey,
         data: user.tokenVersion,
-        expire: 60 * 60 * 24, // 24h
+        expire: this.TOKEN_VERSION_CACHE_TTL,
       });
 
       storedVersion = user.tokenVersion;
     }
 
     // Version mismatch — user logged out or token invalidated
-    if (payload.tokenVersion !== storedVersion) {
+    if (session.tokenVersion !== storedVersion) {
       this.monitoring.warn('Token rejected — version mismatch', {
         context: 'JwtMiddleware.validateTokenVersion',
         data: {
-          userId: payload.id,
-          tokenVersion: payload.tokenVersion,
+          userId: session.userId,
+          tokenVersion: session.tokenVersion,
           storedVersion,
         },
       });

@@ -30,6 +30,6 @@ export class NotificationPreference {
   @Column({ default: true })
   enabled: boolean;
 
-  @Column({ type: 'json', nullable: true })
-  options: any; // Channel-specific options
+  @Column({ type: 'jsonb', nullable: true })
+  options: Record<string, unknown>;
 }

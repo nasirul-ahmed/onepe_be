@@ -1,6 +1,7 @@
 import { REQUEST_ID_HEADER } from '@logger';
 import { MonitoringService } from '@monitoring';
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import { generateDeviceFingerprint } from '@shared/helpers/device-fingerprint';
 import { generateUUid } from '@shared/helpers/utils';
 import { ASYNC_STORAGE, asyncLocalStorage, IAsyncStorageData, TransportTypeEnum } from 'core/async-storage';
 import { Observable, throwError } from 'rxjs';
@@ -65,22 +66,26 @@ export class AsyncSessionInterceptor implements NestInterceptor {
 
     res?.setHeader(REQUEST_ID_HEADER, requestId);
 
+    const meta: IAsyncStorageData = {
+      requestId,
+      action,
+      variables,
+      transport: TransportTypeEnum.HTTP,
+      kind,
+      country,
+      browser,
+      deviceType,
+      os,
+      platform,
+      source,
+      userAgent: userAgentString,
+      ip,
+    };
+
+    meta.fingerprint = (req.headers['x-device-fingerprint'] as string) || generateDeviceFingerprint(meta);
+
     return {
-      meta: {
-        requestId,
-        action,
-        variables,
-        transport: TransportTypeEnum.HTTP,
-        kind,
-        country,
-        browser,
-        deviceType,
-        os,
-        platform,
-        source,
-        userAgent: userAgentString,
-        ip,
-      },
+      meta,
       ignore: false,
     };
   }

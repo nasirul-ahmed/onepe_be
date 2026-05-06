@@ -3,6 +3,9 @@ import { RedisClientConfigModule, RedisClientConfigService } from '@configuratio
 import { CacheModule } from '@modules/cache/cache.module';
 import { User } from '@modules/database/entities/user.entity';
 import { JWTModule } from '@modules/jwt/jwt.module';
+import { LocalCacheModule } from '@modules/local-cache/localCache.module';
+import { SessionModule } from '@modules/session/session.module';
+import { MonitoringModule } from '@monitoring';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -13,8 +16,6 @@ import { UsersModule } from '../users/users.module';
 import { AuthService } from './auth.service';
 import { OTP_Providers } from './repositories/otp.repository';
 import { OTPService } from './services/otp.service';
-import { MonitoringModule } from '@monitoring';
-import { LocalCacheModule } from '@modules/local-cache/localCache.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { LocalCacheModule } from '@modules/local-cache/localCache.module';
     }),
     UsersModule,
     CacheModule,
+    SessionModule,
     JWTModule,
     JWTConfigModule,
     TypeOrmModule.forFeature([User, OTP]),
