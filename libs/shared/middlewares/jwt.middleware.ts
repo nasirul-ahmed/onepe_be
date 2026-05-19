@@ -1,5 +1,5 @@
+import { CacheService } from '@modules/cache/cache.service';
 import { JWTService } from '@modules/jwt/jwt.service';
-import { LocalCacheService } from '@modules/local-cache/localCache.service';
 import { SessionService } from '@modules/session/session.service';
 import { UsersService } from '@modules/users/users.service';
 import { MonitoringService } from '@monitoring';
@@ -27,9 +27,9 @@ export class JwtMiddleware implements NestMiddleware {
   constructor(
     private readonly jwtService: JWTService,
     private readonly userService: UsersService,
+    private readonly cacheService: CacheService,
     private readonly monitoring: MonitoringService,
     private readonly sessionService: SessionService,
-    private readonly localCacheService: LocalCacheService,
   ) {}
 
   async use(req: Request, res: Response, next: NextFunction) {
@@ -81,7 +81,7 @@ export class JwtMiddleware implements NestMiddleware {
   private async validateTokenVersion(session: ISession): Promise<Error | null> {
     const redisKey = `token:version:${session.userId}`;
 
-    let storedVersion = await this.localCacheService.getCache<number>(redisKey);
+    let storedVersion = await this.cacheService.getCache<number>(redisKey);
 
     if (storedVersion === null || storedVersion === undefined) {
       const user = await this.userService.findById(session.userId, ['id', 'tokenVersion', 'status']);
@@ -106,7 +106,7 @@ export class JwtMiddleware implements NestMiddleware {
         });
       }
 
-      await this.localCacheService.setCache({
+      await this.cacheService.setCache({
         key: redisKey,
         data: user.tokenVersion,
         expire: this.TOKEN_VERSION_CACHE_TTL,

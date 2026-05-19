@@ -14,7 +14,6 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { NotificationPreference } from './notification-preference.entity';
 import { Notification } from './notification.entity';
 import { Transaction } from './transaction.entity';
 import { UserDevice } from './user-devices.entity';
@@ -87,9 +86,6 @@ export class User {
 
   @OneToMany(() => Notification, (notification) => notification.user, { cascade: true })
   notifications: Notification[];
-
-  @OneToMany(() => NotificationPreference, (preference) => preference.user)
-  notificationPreferences: NotificationPreference[];
 
   @OneToMany(() => UserDevice, (device) => device.user, { cascade: true })
   devices: UserDevice[];

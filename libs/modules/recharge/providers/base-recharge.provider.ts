@@ -31,7 +31,7 @@ export abstract class BaseRechargeProvider implements IRechargeProvider {
     message = 'Recharge successful',
   ): RechargeResponse {
     return {
-      success: true,
+      success: true, // means "provider accepted the request", NOT "recharge completed"
       providerReferenceId,
       status: RechargeStatus.SUCCESS,
       message,

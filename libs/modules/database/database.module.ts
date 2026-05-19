@@ -4,18 +4,22 @@ import { Global, Module } from '@nestjs/common';
 // import { MongooseModule } from '@nestjs/mongoose';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DatabaseService } from './database.service';
+import { AppService } from './entities/app-service';
 import { Banner } from './entities/banner.entity';
-import { NotificationPreference } from './entities/notification-preference.entity';
 import { Notification } from './entities/notification.entity';
+import { Operator } from './entities/operator.entity';
 import { OTP } from './entities/otp.entity';
+import { Plan } from './entities/plan.entity';
 import { SearchItem } from './entities/search-item.entity';
+import { ServiceOrder } from './entities/service-order.entity';
 import { Transaction } from './entities/transaction.entity';
 import { UserDevice } from './entities/user-devices.entity';
+import { UserPreference } from './entities/user-preferences.entity';
 import { User } from './entities/user.entity';
 import { WalletLedger } from './entities/wallet-ledger.entity';
 import { WalletTopups } from './entities/wallet-topups.entity';
 import { Wallet } from './entities/wallet.entity';
-import { AppService } from './entities/app-service';
+import { Circle } from './entities/circle.entity';
 
 @Global()
 @Module({
@@ -46,11 +50,16 @@ import { AppService } from './entities/app-service';
             Transaction,
             UserDevice,
             Notification,
-            NotificationPreference,
+            // NotificationPreference,
             WalletTopups,
             Banner,
             SearchItem,
-            AppService
+            AppService,
+            UserPreference,
+            ServiceOrder,
+            Plan,
+            Operator,
+            Circle
           ],
           migrationsRun: config.postgres.migrationsRun,
           migrationsTableName: config.postgres.migrationsTableName,

@@ -1,3 +1,5 @@
+import { UserPreference } from '@modules/database/entities/user-preferences.entity';
+import { MonitoringService } from '@monitoring';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
@@ -9,6 +11,7 @@ import { WalletService } from '../wallet/wallet.service';
 export class UsersService {
   constructor(
     private walletService: WalletService,
+    private readonly monitor: MonitoringService,
     @InjectRepository(User) private usersRepository: Repository<User>,
   ) {}
 

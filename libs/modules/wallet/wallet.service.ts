@@ -1,4 +1,5 @@
 import { DatabaseService, Paginated, SortDir } from '@modules/database/database.service';
+import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ErrorCodes } from '@shared/constants/error-codes';
@@ -38,6 +39,7 @@ export class WalletService {
     private ledgerService: WalletLedgerService,
     private readonly db: DatabaseService,
     @InjectRepository(Wallet) private readonly walletRepository: Repository<Wallet>,
+    @InjectRepository(WalletTopups) private readonly walletTopupRepository: Repository<WalletTopups>,
     @InjectRepository(Transaction) private readonly transactionRepository: Repository<Transaction>,
   ) {}
 
@@ -75,27 +77,21 @@ export class WalletService {
   }
 
   async getTransactions(userId: string, page = 1, limit = 10): Promise<Paginated<Transaction>> {
-    // const [transactions, total] = await this.transactionRepository.findAndCount({
-    //   where: { user: { id: userId } },
-    //   order: { createdAt: 'DESC' },
-    //   skip: (page - 1) * limit,
-    //   take: limit,
-    // });
-
-    // return {
-    //   data: transactions,
-    //   meta: {
-    //     page,
-    //     limit,
-    //     total,
-    //     pages: Math.ceil(total / limit),
-    //     hasPrevious: page > 1,
-    //     hasNext: page < Math.ceil(total / limit),
-    //   },
-    // };
-
     return this.db.getPaginatedData(
       this.transactionRepository,
+      {
+        limit: limit ?? 20,
+        pageNo: page ?? 1,
+        sortKey: 'createdAt',
+        sortDir: SortDir.DESC,
+      },
+      { userId: userId },
+    );
+  }
+
+  async getWalletTopupHistory(userId: string, page = 1, limit = 10): Promise<Paginated<WalletTopups>> {
+    return this.db.getPaginatedData(
+      this.walletTopupRepository,
       {
         limit: limit ?? 20,
         pageNo: page ?? 1,
@@ -130,14 +126,15 @@ export class WalletService {
    * Flow: available 500 → 400, held 0 → 100
    * Ledger: writes RESERVE entry
    */
-  async reserveBalance(
-    userId: string,
-    amount: number,
-    transactionId: string,
-    description?: string,
-    idempotencyKey?: string,
-    metadata?: Record<string, any>,
-  ): Promise<ReserveBalanceResult> {
+  async reserveBalance(input: {
+    userId: string;
+    amount: number;
+    transactionId: string;
+    description?: string;
+    idempotencyKey?: string;
+    metadata?: Record<string, any>;
+  }): Promise<ReserveBalanceResult> {
+    const { userId, amount, transactionId, description, idempotencyKey, metadata } = input;
     if (amount <= 0) {
       throw new NotValidClientError({
         message: 'Invalid amount',
@@ -207,7 +204,6 @@ export class WalletService {
         status: TransactionStatus.PROCESSING,
         description: description || `Balance reserved for transaction`,
         reference: transactionId,
-        provider: 'RECHARGE',
         idempotencyKey,
         metadata: {
           holdType: 'reserve',
@@ -220,37 +216,24 @@ export class WalletService {
       await queryRunner.manager.save(transaction);
 
       await this.ledgerService.writeLedgerWithManager(
-        queryRunner.manager,
-        wallet.id,
-        amount,
-        LedgerEntryType.RESERVE, // or CONFIRM / RELEASE / CREDIT
-        transactionId,
-        Number(wallet.balance),
-        idempotencyKey,
         {
-          service: 'recharge',
-          holdType: 'reserve',
-          ...metadata,
+          walletId: wallet.id,
+          amount,
+          type: LedgerEntryType.RESERVE,
+          referenceId: transactionId,
+          balanceAfter: availableBalance - amount,
+          idempotencyKey: `${transaction.idempotencyKey}_${LedgerEntryType.RESERVE}`,
+          notes: description,
+          metadata: {
+            service: metadata.serviceType || 'recharge',
+            holdType: LedgerEntryType.RESERVE,
+            ...metadata,
+          },
         },
-        description,
+        queryRunner.manager,
       );
 
       await queryRunner.commitTransaction();
-
-      // Write ledger entry (after main transaction commits)
-      // await this.ledgerService.writeLedger(
-      //   wallet.id,
-      //   amount,
-      //   LedgerEntryType.RESERVE,
-      //   transactionId,
-      //   Number(wallet.balance), // Balance doesn't change on reserve, only held increases
-      //   idempotencyKey,
-      //   {
-      //     service: 'recharge',
-      //     ...metadata,
-      //   },
-      //   description,
-      // );
 
       this.monitor.log('info', 'Wallet balance reserved', {
         userId,
@@ -286,6 +269,7 @@ export class WalletService {
   async confirmHold(
     transactionId: string,
     providerReferenceId?: string,
+    provider?: string,
   ): Promise<{ wallet: Wallet; transaction: Transaction }> {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
@@ -341,42 +325,31 @@ export class WalletService {
 
       // Update transaction status
       transaction.status = TransactionStatus.COMPLETED;
-      transaction.completedAt = new Date();
+      transaction.provider = provider;
       transaction.providerReferenceId = providerReferenceId;
+      transaction.completedAt = new Date();
 
       await queryRunner.manager.save(wallet);
       await queryRunner.manager.save(transaction);
 
       await this.ledgerService.writeLedgerWithManager(
-        queryRunner.manager,
-        wallet.id,
-        holdAmount,
-        LedgerEntryType.CONFIRM,
-        transactionId,
-        Number(wallet.balance),
-        transaction.idempotencyKey,
         {
-          service: 'recharge',
-          providerReferenceId,
+          walletId: wallet.id,
+          amount: holdAmount,
+          type: LedgerEntryType.CONFIRM,
+          referenceId: transactionId,
+          balanceAfter: Number(wallet.balance),
+          idempotencyKey: `${transaction.idempotencyKey}_${LedgerEntryType.CONFIRM}`,
+          notes: transaction.description,
+          metadata: {
+            service: transaction?.metadata?.serviceType,
+            providerReferenceId,
+          },
         },
+        queryRunner.manager,
       );
 
       await queryRunner.commitTransaction();
-
-      // Write ledger entry (after main transaction commits)
-      // await this.ledgerService.writeLedger(
-      //   wallet.id,
-      //   holdAmount,
-      //   LedgerEntryType.CONFIRM,
-      //   transactionId,
-      //   Number(wallet.balance),
-      //   transaction.idempotencyKey,
-      //   {
-      //     service: 'recharge',
-      //     providerReferenceId,
-      //   },
-      // );
-
       // Invalidate cache
       await this.cacheService.delCache(`wallet:${transaction.userId}`);
 
@@ -465,9 +438,10 @@ export class WalletService {
 
       // Update transaction status
       transaction.status = TransactionStatus.FAILED;
+      transaction.description = failureReason;
       transaction.metadata = {
         ...transaction.metadata,
-        failureReason: failureReason || 'Hold released',
+        failureReason: failureReason,
         releasedAt: new Date().toISOString(),
       };
 
@@ -475,34 +449,23 @@ export class WalletService {
       await queryRunner.manager.save(transaction);
 
       await this.ledgerService.writeLedgerWithManager(
-        queryRunner.manager,
-        wallet.id,
-        holdAmount,
-        LedgerEntryType.RELEASE,
-        transactionId,
-        Number(wallet.balance),
-        transaction.idempotencyKey,
         {
-          service: 'recharge',
-          failureReason: failureReason || 'Hold released',
+          walletId: wallet.id,
+          amount: holdAmount,
+          type: LedgerEntryType.RELEASE,
+          referenceId: transactionId,
+          balanceAfter: Number(wallet.balance),
+          idempotencyKey: `${transaction.idempotencyKey}_${LedgerEntryType.RELEASE}`,
+          notes: transaction.description,
+          metadata: {
+            service: transaction?.metadata?.serviceType,
+            failureReason: failureReason,
+          },
         },
+        queryRunner.manager,
       );
 
       await queryRunner.commitTransaction();
-
-      // Write ledger entry (after main transaction commits)
-      // await this.ledgerService.writeLedger(
-      //   wallet.id,
-      //   holdAmount,
-      //   LedgerEntryType.RELEASE,
-      //   transactionId,
-      //   Number(wallet.balance),
-      //   transaction.idempotencyKey,
-      //   {
-      //     service: 'recharge',
-      //     failureReason: failureReason || 'Hold released',
-      //   },
-      // );
 
       // Invalidate cache
       await this.cacheService.delCache(`wallet:${transaction.userId}`);

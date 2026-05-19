@@ -3,6 +3,8 @@ import { AuthModule } from '@modules/auth';
 import { BannersModule } from '@modules/banners/banners.module';
 import { PaymentsModule } from '@modules/payments/payments.module';
 import { SearchModule } from '@modules/search/search.module';
+import { ServiceOrderModule } from '@modules/service-order/service-order.module';
+import { MobileRechargeModule } from '@modules/services/mobile-recharge/mobile-recharge.module';
 import { SessionModule } from '@modules/session/session.module';
 import { UsersModule } from '@modules/users/users.module';
 import { WalletModule } from '@modules/wallet/wallet.module';
@@ -14,7 +16,9 @@ import { JwtMiddleware } from '@shared/middlewares/jwt.middleware';
 import { AppServicesController } from './controllers/app-services.controller';
 import { AuthController } from './controllers/auth.controller';
 import { BannerController } from './controllers/banner.controller';
+import { MobileRechargeController } from './controllers/mobile-recharge.controller';
 import { SearchController } from './controllers/search.controller';
+import { ServiceOrderController } from './controllers/service-order.controller';
 import { UserController } from './controllers/user.controller';
 import { WalletController } from './controllers/wallet.controller';
 import { WebhookController } from './controllers/webhook.controller';
@@ -29,6 +33,8 @@ import { WebhookController } from './controllers/webhook.controller';
     SearchModule,
     AppServiceModule,
     SessionModule,
+    MobileRechargeModule,
+    ServiceOrderModule,
     BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG),
   ],
   controllers: [
@@ -39,6 +45,8 @@ import { WebhookController } from './controllers/webhook.controller';
     SearchController,
     AppServicesController,
     WebhookController,
+    MobileRechargeController,
+    ServiceOrderController,
   ],
   providers: [
     {

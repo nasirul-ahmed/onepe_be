@@ -1,3 +1,4 @@
+import { DatabaseModule } from '@modules/database';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CacheModule } from '../cache/cache.module';
@@ -8,15 +9,15 @@ import { MonitoringModule } from '../monitoring/monitoring.module';
 import { TransactionsModule } from '../transactions/transactions.module';
 import { WalletLedgerService } from './wallet-ledger.service';
 import { WalletService } from './wallet.service';
-import { DatabaseModule } from '@modules/database';
+import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Wallet, Transaction, WalletLedger]),
+    TypeOrmModule.forFeature([Wallet, WalletTopups, Transaction, WalletLedger]),
     CacheModule,
     MonitoringModule,
     forwardRef(() => TransactionsModule),
-    DatabaseModule
+    DatabaseModule,
   ],
   providers: [WalletService, WalletLedgerService],
   exports: [WalletService, WalletLedgerService],

@@ -1,3 +1,4 @@
+import { CacheService } from '@modules/cache/cache.service';
 import { Injectable } from '@nestjs/common';
 import {
   NumberValidationRequest,
@@ -35,11 +36,11 @@ export class DemoRechargeProvider extends BaseRechargeProvider {
     RELIANCE: 'Reliance Communications',
   };
 
-  private readonly pendingTransactions = new Map<string, RechargeResponse>();
+  // private readonly pendingTransactions = new Map<string, RechargeResponse>();
   private readonly successRate: number;
   private readonly processingDelay: number;
 
-  constructor() {
+  constructor(private readonly cacheService: CacheService) {
     const config: RechargeProviderConfig = {
       name: 'Demo Recharge Provider',
       apiUrl: 'https://demo-recharge-api.local',
@@ -122,7 +123,12 @@ export class DemoRechargeProvider extends BaseRechargeProvider {
       );
 
       // Store in pending transactions for status checking
-      this.pendingTransactions.set(providerReferenceId, response);
+      this.cacheService.setCache<RechargeResponse>({
+        key: `pending_recharge:${providerReferenceId}`,
+        data: response,
+        expire: 3600,
+      });
+      // this.pendingTransactions.set(providerReferenceId, response);
 
       return response;
     } else {
@@ -148,7 +154,10 @@ export class DemoRechargeProvider extends BaseRechargeProvider {
     await this.delay(1000);
 
     // Check if transaction exists in our mock storage
-    const storedTransaction = this.pendingTransactions.get(request.providerReferenceId);
+    // const storedTransaction = this.pendingTransactions.get(request.providerReferenceId);
+    const storedTransaction = this.cacheService.getCache<RechargeResponse>(
+      `pending_recharge:${request.providerReferenceId}`,
+    );
 
     if (!storedTransaction) {
       return this.createFailureResponse('Transaction not found');

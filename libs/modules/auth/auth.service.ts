@@ -13,6 +13,7 @@ import { OtpType } from '@shared/enums/otp-type.enum';
 import { UserRole, UserStatus } from '@shared/enums/user-enums';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
+import { generateUUid } from '@shared/helpers/utils';
 import { AuthUser } from '@shared/interfaces/AuthUser';
 import { ISession } from '@shared/interfaces/ISession';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
@@ -21,7 +22,6 @@ import { ASYNC_STORAGE, asyncLocalStorage } from 'core/async-storage';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
 import { OTPService } from './services/otp.service';
-import { generateUUid } from '@shared/helpers/utils';
 
 @Injectable()
 export class AuthService {
@@ -140,13 +140,14 @@ export class AuthService {
       userId: user.id,
       sessionId,
       role: user.role,
+      phone: user.phone,
       tokenVersion: user.tokenVersion,
       createdAt: Date.now(),
       deviceInfo: {
         ip: meta.ip,
         platform: meta.platform,
         fingerprint: fingerprint,
-        userAgent: meta.userAgent?.substring(0, 200)
+        userAgent: meta.userAgent?.substring(0, 200),
       },
     };
 
@@ -162,6 +163,7 @@ export class AuthService {
       id: user.id,
       sessionId,
       role: user.role,
+      phone: user.phone,
       isAdmin: user.role === UserRole.CMS,
     };
 
@@ -201,6 +203,7 @@ export class AuthService {
         id: user.id,
         sessionId: session.sessionId,
         role: user.role,
+        phone: user.phone,
         isAdmin: user.role === UserRole.CMS,
       };
 

@@ -1,4 +1,5 @@
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
+import { Exclude } from 'class-transformer';
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
 @Entity('wallet_topups')
@@ -39,6 +40,7 @@ export class WalletTopups {
   @Column({ type: 'enum', enum: PaymentStatus, default: PaymentStatus.PENDING })
   status: PaymentStatus;
 
+  @Exclude()
   @Column({ type: 'jsonb', nullable: true })
   gatewayResponse: any;
 
@@ -48,15 +50,19 @@ export class WalletTopups {
   @Column({ type: 'varchar', length: 255, nullable: true })
   receipt: string;
 
+  @Exclude()
   @Column({ type: 'varchar', length: 500, nullable: true })
   callbackUrl: string;
 
+  @Exclude()
   @Column({ type: 'varchar', length: 500, nullable: true })
   webhookUrl: string;
 
+  @Exclude()
   @Column({ type: 'int', default: 0 })
   retryCount: number;
 
+  @Exclude()
   @Column({ type: 'timestamp', nullable: true })
   nextRetryAt: Date;
 

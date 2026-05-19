@@ -1,35 +1,34 @@
-import { User } from '@modules/database/entities/user.entity';
-import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
-import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn, Unique } from 'typeorm';
+// import { User } from '@modules/database/entities/user.entity';
+// import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
+// import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn, Unique } from 'typeorm';
 
-@Entity('notification_preferences')
-@Unique(['userId', 'category', 'channel'])
-export class NotificationPreference {
-  @PrimaryGeneratedColumn('uuid')
-  id: string;
+// @Entity('notification_preferences')
+// @Unique(['userId', 'category', 'channel'])
+// export class NotificationPreference {
+//   @PrimaryGeneratedColumn('uuid')
+//   id: string;
 
-  @ManyToOne(() => User, (user) => user.notificationPreferences)
-  @JoinColumn({ name: 'userId' })
-  user: User;
+//   @JoinColumn({ name: 'userId' })
+//   user: User;
 
-  @Column()
-  userId: string;
+//   @Column()
+//   userId: string;
 
-  @Column({
-    type: 'enum',
-    enum: NotificationCategory,
-  })
-  category: NotificationCategory;
+//   @Column({
+//     type: 'enum',
+//     enum: NotificationCategory,
+//   })
+//   category: NotificationCategory;
 
-  @Column({
-    type: 'enum',
-    enum: NotificationChannel,
-  })
-  channel: NotificationChannel;
+//   @Column({
+//     type: 'enum',
+//     enum: NotificationChannel,
+//   })
+//   channel: NotificationChannel;
 
-  @Column({ default: true })
-  enabled: boolean;
+//   @Column({ default: true })
+//   enabled: boolean;
 
-  @Column({ type: 'jsonb', nullable: true })
-  options: Record<string, unknown>;
-}
+//   @Column({ type: 'jsonb', nullable: true })
+//   options: Record<string, unknown>;
+// }

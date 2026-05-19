@@ -1,7 +1,16 @@
 import { PaymentsService } from '@modules/payments/payments.service';
 import { WalletLedgerService } from '@modules/wallet/wallet-ledger.service';
 import { WalletService } from '@modules/wallet/wallet.service';
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  ClassSerializerInterceptor,
+  Controller,
+  Get,
+  Post,
+  Req,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
 import { ErrorCodes } from '@shared/constants';
 import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
 import { PaginationRequestDto } from '@shared/dtos/pagination-request.dto';
@@ -11,7 +20,7 @@ import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { generateUUid } from '@shared/helpers/utils';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
-import { InitiateTopupResponseDto, ReserveDto } from '../dtos/wallet.dto';
+import { InitiateTopupResponseDto } from '../dtos/wallet.dto';
 
 @Controller('wallet')
 @UseGuards(AuthGuard)
@@ -28,11 +37,11 @@ export class WalletController {
     return this.walletService.getWalletBalance(req.user.id);
   }
 
-  @Post('reserve')
-  async reserveBalance(@Req() req: AuthenticatedRequest, @Body() body: ReserveDto) {
-    const userId = req.user?.id;
-    return this.walletService.reserveBalance(userId, body.amount, body.transactionId, body.description);
-  }
+  // @Post('reserve')
+  // async reserveBalance(@Req() req: AuthenticatedRequest, @Body() body: ReserveDto) {
+  //   const userId = req.user?.id;
+  //   return this.walletService.reserveBalance(userId, body.amount, body.transactionId, body.description);
+  // }
 
   @Post('trasaction-history')
   async getHistory(@Req() req: AuthenticatedRequest, @Body() body: PaginationRequestDto) {
@@ -40,12 +49,19 @@ export class WalletController {
     return this.walletService.getTransactions(userId, body.page, body.limit);
   }
 
+  @Post('topup-history')
+  @UseInterceptors(ClassSerializerInterceptor)
+  async getTopupHistory(@Req() req: AuthenticatedRequest, @Body() body: PaginationRequestDto) {
+    const userId = req.user?.id;
+    return this.walletService.getWalletTopupHistory(userId, body.page, body.limit);
+  }
+
   @Post('topup-initiate')
   async initiateTopup(
     @Req() req: AuthenticatedRequest,
     @Body() body: { amount: number },
   ): Promise<InitiateTopupResponseDto> {
-    const userId = req.user.id;
+    const { id: userId, phone } = req.user;
     const amount = Number(body.amount);
 
     if (!amount || amount <= 0 || amount > 50000) {
@@ -59,12 +75,13 @@ export class WalletController {
     const referenceId = generateUUid();
 
     const payload = {
-      referenceId,
       userId,
       amount,
-      gateway: PaymentGateway.CASHFREE, // dynamic later
+      phone,
+      referenceId,
       currency: Currency.INR,
       description: 'Wallet top-up',
+      gateway: PaymentGateway.CASHFREE, // dynamic later
     };
 
     // if (payload.gateway === PaymentGateway.CASHFREE) {

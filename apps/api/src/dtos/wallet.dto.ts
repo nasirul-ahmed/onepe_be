@@ -1,4 +1,6 @@
+import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { Currency } from '@shared/enums/wallet.enum';
+import { Expose } from 'class-transformer';
 
 export class ReserveDto {
   userId: string;
@@ -15,4 +17,24 @@ export interface InitiateTopupResponseDto {
   amount?: number;
   currency?: Currency;
   paymentSessionId?: string;
+}
+
+export class WalletTopupResponseDto {
+  @Expose()
+  id: string;
+
+  @Expose()
+  referenceId: string;
+
+  @Expose()
+  amount: number;
+
+  @Expose()
+  currency: string;
+
+  @Expose()
+  status: PaymentStatus;
+
+  @Expose()
+  createdAt: Date;
 }

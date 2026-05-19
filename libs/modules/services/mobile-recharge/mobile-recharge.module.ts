@@ -1,0 +1,14 @@
+import { PlansModule } from '@modules/plans/plans.module';
+import { ServiceOrderModule } from '@modules/service-order/service-order.module';
+import { WalletModule } from '@modules/wallet/wallet.module';
+import { MonitoringModule } from '@monitoring';
+import { Module } from '@nestjs/common';
+import { EventEmitterModule } from '@nestjs/event-emitter';
+import { MobileRechargeService } from './mobile-recharge.service';
+
+@Module({
+  imports: [EventEmitterModule.forRoot(), ServiceOrderModule, WalletModule, PlansModule, MonitoringModule],
+  providers: [MobileRechargeService],
+  exports: [MobileRechargeService],
+})
+export class MobileRechargeModule {}

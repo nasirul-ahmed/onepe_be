@@ -47,6 +47,7 @@ export class PaymentsService {
   }
 
   async createOrder(createPaymentDto: CreatePayment): Promise<CreateOrderResponse> {
+    console.log(createPaymentDto);
     const provider = this.providerFactory.get(createPaymentDto.gateway);
 
     const result = await provider.createOrder(createPaymentDto);

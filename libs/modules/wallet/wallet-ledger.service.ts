@@ -25,16 +25,20 @@ export class WalletLedgerService {
   ) {}
 
   async writeLedgerWithManager(
+    input: {
+      walletId: string;
+      amount: number;
+      type: LedgerEntryType;
+      referenceId: string;
+      balanceAfter: number;
+      idempotencyKey?: string;
+      metadata?: Record<string, any>;
+      notes?: string;
+    },
     manager: EntityManager,
-    walletId: string,
-    amount: number,
-    type: LedgerEntryType,
-    referenceId: string,
-    balanceAfter: number,
-    idempotencyKey?: string,
-    metadata?: Record<string, any>,
-    notes?: string,
   ): Promise<WalletLedger> {
+    const { walletId, amount, type, referenceId, balanceAfter, idempotencyKey, metadata, notes } = input;
+
     // Idempotency check WITH SAME MANAGER
     if (idempotencyKey) {
       const existing = await manager.findOne(WalletLedger, {

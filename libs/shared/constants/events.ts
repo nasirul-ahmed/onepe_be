@@ -1,0 +1,1 @@
+export const SERVICE_ORDER_PROCESS_EVENT = 'service-order.process';
