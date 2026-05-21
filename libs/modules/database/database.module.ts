@@ -2,14 +2,15 @@ import { DatabaseConfigModule } from '@configuration/database';
 import { DatabaseConfigService } from '@configuration/database/configuration.service';
 import { Global, Module } from '@nestjs/common';
 // import { MongooseModule } from '@nestjs/mongoose';
+import { CacheModule } from '@modules/cache/cache.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DatabaseService } from './database.service';
 import { AppService } from './entities/app-service';
 import { Banner } from './entities/banner.entity';
+import { MobilePlan } from './entities/mobile-plan.entity';
 import { Notification } from './entities/notification.entity';
-import { Operator } from './entities/operator.entity';
+import { OperatorCircle } from './entities/operator-circle.entity';
 import { OTP } from './entities/otp.entity';
-import { Plan } from './entities/plan.entity';
 import { SearchItem } from './entities/search-item.entity';
 import { ServiceOrder } from './entities/service-order.entity';
 import { Transaction } from './entities/transaction.entity';
@@ -19,11 +20,11 @@ import { User } from './entities/user.entity';
 import { WalletLedger } from './entities/wallet-ledger.entity';
 import { WalletTopups } from './entities/wallet-topups.entity';
 import { Wallet } from './entities/wallet.entity';
-import { Circle } from './entities/circle.entity';
 
 @Global()
 @Module({
   imports: [
+    CacheModule,
     // MongoDB connection
     // MongooseModule.forRootAsync({
     //   imports: [DatabaseConfigModule],
@@ -50,16 +51,14 @@ import { Circle } from './entities/circle.entity';
             Transaction,
             UserDevice,
             Notification,
-            // NotificationPreference,
             WalletTopups,
             Banner,
             SearchItem,
             AppService,
             UserPreference,
             ServiceOrder,
-            Plan,
-            Operator,
-            Circle
+            MobilePlan,
+            OperatorCircle,
           ],
           migrationsRun: config.postgres.migrationsRun,
           migrationsTableName: config.postgres.migrationsTableName,

@@ -16,12 +16,14 @@ import { JwtMiddleware } from '@shared/middlewares/jwt.middleware';
 import { AppServicesController } from './controllers/app-services.controller';
 import { AuthController } from './controllers/auth.controller';
 import { BannerController } from './controllers/banner.controller';
+import { PlansController } from './controllers/mobile-plans.controller';
 import { MobileRechargeController } from './controllers/mobile-recharge.controller';
 import { SearchController } from './controllers/search.controller';
 import { ServiceOrderController } from './controllers/service-order.controller';
 import { UserController } from './controllers/user.controller';
 import { WalletController } from './controllers/wallet.controller';
 import { WebhookController } from './controllers/webhook.controller';
+import { PlansModule } from '@modules/mobile-plans/plans.module';
 
 @Module({
   imports: [
@@ -35,6 +37,7 @@ import { WebhookController } from './controllers/webhook.controller';
     SessionModule,
     MobileRechargeModule,
     ServiceOrderModule,
+    PlansModule,
     BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG),
   ],
   controllers: [
@@ -47,6 +50,7 @@ import { WebhookController } from './controllers/webhook.controller';
     WebhookController,
     MobileRechargeController,
     ServiceOrderController,
+    PlansController,
   ],
   providers: [
     {

@@ -42,4 +42,13 @@ export class RedlockClient implements OnApplicationShutdown {
       await this.redlock.release(locker);
     }
   }
+
+  async using<T>(resource: string | string[], ttl: number, fn: () => Promise<T>): Promise<T> {
+    const lock = await this.lock(resource, ttl);
+    try {
+      return await fn();
+    } finally {
+      await this.unlock(lock);
+    }
+  }
 }

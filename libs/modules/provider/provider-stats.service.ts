@@ -25,7 +25,7 @@ export class ProviderStatsService {
       .multi()
       .hincrby(key, 'attempts', 1)
       .hincrby(key, 'successes', 1)
-      .expire(key, WINDOW_SECONDS)
+      .expire(key, 0)
       .exec();
   }
 

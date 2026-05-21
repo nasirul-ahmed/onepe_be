@@ -7,7 +7,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SERVICE_ORDER_PROCESS_EVENT } from '@shared/constants/events';
 import { MobileRechargeMetadata } from '@shared/interfaces/ServicesMetadata';
 import { randomUUID } from 'crypto';
-import { PlansService } from '../../plans/plans.service';
+import { PlansService } from '../../mobile-plans/plans.service';
 import { WalletService } from '../../wallet/wallet.service';
 import { InitiateRechargeDto } from './dto/initiate-recharge.dto';
 
