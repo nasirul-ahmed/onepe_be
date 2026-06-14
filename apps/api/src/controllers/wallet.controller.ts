@@ -1,0 +1,99 @@
+import { PaymentsService } from '@modules/payments/payments.service';
+import { WalletLedgerService } from '@modules/wallet/wallet-ledger.service';
+import { WalletService } from '@modules/wallet/wallet.service';
+import {
+  Body,
+  ClassSerializerInterceptor,
+  Controller,
+  Get,
+  Post,
+  Req,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { ErrorCodes } from '@shared/constants';
+import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
+import { PaginationRequestDto } from '@shared/dtos/pagination-request.dto';
+import { PaymentGateway } from '@shared/enums/payment.enum';
+import { Currency } from '@shared/enums/wallet.enum';
+import { NotValidClientError } from '@shared/errors/client/not-valid.error';
+import { AuthGuard } from '@shared/guards/auth.guard';
+import { generateUUid } from '@shared/helpers/utils';
+import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
+import { InitiateTopupResponseDto } from '../dtos/wallet.dto';
+
+@Controller('wallet')
+@UseGuards(AuthGuard)
+@IsAuthenticated(true)
+export class WalletController {
+  constructor(
+    private readonly walletService: WalletService,
+    private readonly ledgerService: WalletLedgerService,
+    private readonly paymentsService: PaymentsService,
+  ) {}
+
+  @Get('balance')
+  async getWalletBalance(@Req() req: AuthenticatedRequest) {
+    return this.walletService.getWalletBalance(req.user.id);
+  }
+
+  // @Post('reserve')
+  // async reserveBalance(@Req() req: AuthenticatedRequest, @Body() body: ReserveDto) {
+  //   const userId = req.user?.id;
+  //   return this.walletService.reserveBalance(userId, body.amount, body.transactionId, body.description);
+  // }
+
+  @Post('trasaction-history')
+  async getHistory(@Req() req: AuthenticatedRequest, @Body() body: PaginationRequestDto) {
+    const userId = req.user?.id;
+    return this.walletService.getTransactions(userId, body.page, body.limit);
+  }
+
+  @Post('topup-history')
+  @UseInterceptors(ClassSerializerInterceptor)
+  async getTopupHistory(@Req() req: AuthenticatedRequest, @Body() body: PaginationRequestDto) {
+    const userId = req.user?.id;
+    return this.walletService.getWalletTopupHistory(userId, body.page, body.limit);
+  }
+
+  @Post('topup-initiate')
+  async initiateTopup(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { amount: number },
+  ): Promise<InitiateTopupResponseDto> {
+    const { id: userId, phone } = req.user;
+    const amount = Number(body.amount);
+
+    if (!amount || amount <= 0 || amount > 50000) {
+      throw new NotValidClientError({
+        context: 'WalletController.initiateTopup',
+        message: 'Invalid amount. Must be between 1 and 50000.',
+        code: ErrorCodes.INVALID_AMOUNT,
+      });
+    }
+
+    const referenceId = generateUUid();
+
+    const payload = {
+      userId,
+      amount,
+      phone,
+      referenceId,
+      currency: Currency.INR,
+      description: 'Wallet top-up',
+      gateway: PaymentGateway.CASHFREE, // dynamic later
+    };
+
+    // if (payload.gateway === PaymentGateway.CASHFREE) {
+    //   payload['phone'] = req.user.phone;
+    // }
+
+    const response = await this.paymentsService.createOrder(payload);
+
+    return {
+      ...response,
+      amount: Number(response.amount),
+      currency: response.currency as Currency,
+    };
+  }
+}

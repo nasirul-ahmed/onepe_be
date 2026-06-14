@@ -1,0 +1,150 @@
+import { UserPreference } from '@modules/database/entities/user-preferences.entity';
+import { MonitoringService } from '@monitoring';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
+import { Repository } from 'typeorm';
+import { User } from '../database/entities/user.entity';
+import { WalletService } from '../wallet/wallet.service';
+
+@Injectable()
+export class UsersService {
+  constructor(
+    private walletService: WalletService,
+    private readonly monitor: MonitoringService,
+    @InjectRepository(User) private usersRepository: Repository<User>,
+  ) {}
+
+  async createWithPhone(phone: string): Promise<User> {
+    const user = this.usersRepository.create({
+      phone,
+      authMethod: AuthMethod.MOBILE,
+      status: UserStatus.PENDING_VERIFICATION,
+    });
+
+    const savedUser = await this.usersRepository.save(user);
+
+    if (savedUser?.id) {
+      await this.walletService.createWallet(savedUser.id);
+    }
+
+    return savedUser;
+  }
+
+  async findByPhone(phone: string): Promise<User | null> {
+    return this.usersRepository.findOne({ where: { phone } });
+  }
+
+  async findById(id: string, select?: string[]): Promise<User | null> {
+    const query: any = { where: { id } };
+
+    if (select?.length > 0) {
+      query['select'] = select;
+    }
+
+    return this.usersRepository.findOne(query);
+  }
+
+  async updateLastActivity(userId: string): Promise<void> {
+    await this.usersRepository.update(userId, {
+      lastLogin: new Date(),
+    });
+  }
+
+  async updatePhoneVerification(userId: string, status: UserStatus): Promise<void> {
+    await this.usersRepository.update(userId, {
+      status: status,
+    });
+  }
+
+  async updateStatus(userId: string, status: UserStatus): Promise<User> {
+    const user = await this.findById(userId);
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    user.status = status;
+    return this.usersRepository.save(user);
+  }
+
+  async updateProfile(userId: string, updateData: Partial<User>): Promise<User> {
+    const user = await this.findById(userId);
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    Object.assign(user, updateData);
+    return this.usersRepository.save(user);
+  }
+
+  async findByEmail(email: string): Promise<User | null> {
+    return this.usersRepository.findOne({ where: { email } });
+  }
+
+  // async validatePassword(userId: string, password: string): Promise<boolean> {
+  //   const user = await this.findById(userId);
+
+  //   if (!user || !user.password) {
+  //     return false;
+  //   }
+
+  //   return bcrypt.compare(password, user.password);
+  // }
+
+  // async updateEmailVerification(userId: string, verified: boolean): Promise<void> {
+  //   await this.usersRepository.update(userId, {
+  //     emailVerified: verified,
+  //   });
+  // }
+
+  // async changeAuthMethod(userId: string, authMethod: AuthMethod): Promise<User> {
+  //   const user = await this.findById(userId);
+
+  //   if (!user) {
+  //     throw new NotFoundException('User not found');
+  //   }
+
+  //   // Validate the change
+  //   if (authMethod === AuthMethod.EMAIL && !user.email) {
+  //     throw new BadRequestException('Email is required for email authentication');
+  //   }
+
+  //   if (authMethod === AuthMethod.MOBILE && !user.phone) {
+  //     throw new BadRequestException('Phone is required for mobile authentication');
+  //   }
+
+  //   if (authMethod === AuthMethod.BOTH && (!user.email || !user.phone)) {
+  //     throw new BadRequestException('Both email and phone are required for dual authentication');
+  //   }
+
+  //   user.authMethod = authMethod;
+  //   return this.usersRepository.save(user);
+  // }
+
+  async updateRole(userId: string, role: UserRole): Promise<User> {
+    const user = await this.findById(userId);
+
+    if (!user) {
+      throw new Error('User not found');
+    }
+
+    user.role = role;
+    return this.usersRepository.save(user);
+  }
+
+  async createUser(userData: {
+    email: string;
+    password: string;
+    firstName: string;
+    lastName: string;
+    role: UserRole;
+    status: UserStatus;
+    authMethod: AuthMethod;
+    emailVerified: boolean;
+  }): Promise<User> {
+    const user = this.usersRepository.create(userData);
+    return this.usersRepository.save(user);
+  }
+}

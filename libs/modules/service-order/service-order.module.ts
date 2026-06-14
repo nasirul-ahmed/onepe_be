@@ -1,0 +1,22 @@
+import { ServiceOrder } from '@modules/database/entities/service-order.entity';
+import { ServiceOrderRepository } from '@modules/database/repositories/service-order.repository';
+import { ProviderModule } from '@modules/provider/provider.module';
+import { WalletModule } from '@modules/wallet/wallet.module';
+import { MonitoringModule } from '@monitoring';
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ServiceOrderProcessor } from './service-order.processor';
+import { ServiceOrderScheduler } from './service-order.scheduler';
+import { ServiceOrderService } from './service-order.service';
+
+@Module({
+  imports: [
+    MonitoringModule,
+    WalletModule,
+    ProviderModule,
+    TypeOrmModule.forFeature([ServiceOrder, ServiceOrderRepository]),
+  ],
+  providers: [ServiceOrderRepository, ServiceOrderProcessor, ServiceOrderScheduler, ServiceOrderService],
+  exports: [ServiceOrderRepository, ServiceOrderService, ServiceOrderProcessor],
+})
+export class ServiceOrderModule {}
