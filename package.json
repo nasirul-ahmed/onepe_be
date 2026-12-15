@@ -7,27 +7,21 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
-    "start": "concurrently \"cross-env SERVICE=notification nest start notification\" \"cross-env SERVICE=api nest start api\"",
-    "start:dev": "concurrently \"cross-env SERVICE=notification nest start notification --watch\" \"cross-env SERVICE=api nest start api --watch\"",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "start:debug": "nest start --debug --watch",
-    "start:prod": "node dist/main",
-    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "lint": "eslint \"{src,test}/**/*.ts\" --fix",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "typeorm": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js",
-    "migration:generate": "yarn typeorm migration:generate libs/modules/database/migrations/Init -d libs/modules/database/data-source.ts",
-    "migration:run": "yarn typeorm migration:run -d libs/modules/database/data-source.ts",
-    "migration:revert": "yarn typeorm migration:revert -d libs/modules/database/data-source.ts",
-    "start:api": "SERVICE=api nest start api",
-    "start:commander": "SERVICE=commander nest start commander",
-    "start:notification": "SERVICE=notification nest start notification",
-    "start:debug:notification": "cross-env SERVICE=notification nest start notification --debug 9230 --watch",
-    "start:debug:api": "cross-env SERVICE=api nest start api --debug 9231 --watch",
-    "start:debug:all": "concurrently \"yarn start:debug:notification\" \"yarn start:debug:api\""
+    "migration:generate": "yarn typeorm migration:generate src/modules/database/migrations/Init -d src/modules/database/data-source.ts",
+    "migration:run": "yarn typeorm migration:run -d src/modules/database/data-source.ts",
+    "migration:revert": "yarn typeorm migration:revert -d src/modules/database/data-source.ts",
+    "start": "nest start",
+    "start:dev": "nest start --watch",
+    "start:debug": "nest start --debug --watch",
+    "start:prod": "node dist/main"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.879.0",
@@ -135,7 +129,18 @@
       "**/*.(t|j)s"
     ],
     "coverageDirectory": "../coverage",
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "moduleNameMapper": {
+      "^@shared/(.*)$": "<rootDir>/shared/$1",
+      "^@logger$": "<rootDir>/modules/app-logger",
+      "^@monitoring$": "<rootDir>/modules/monitoring",
+      "^@modules/(.*)$": "<rootDir>/modules/$1",
+      "^@configuration/(.*)$": "<rootDir>/config/$1",
+      "^@onepe/redis$": "<rootDir>/redis",
+      "^@bootstrap/(.*)$": "<rootDir>/bootstrap/$1",
+      "^@core/(.*)$": "<rootDir>/core/$1",
+      "^@http-request$": "<rootDir>/http-request"
+    }
   },
   "husky": {
     "hooks": {
@@ -144,7 +149,7 @@
     }
   },
   "lint-staged": {
-    "apps/**/src/**/*{.ts,.json}": [
+    "src/**/*.{ts,json}": [
       "prettier --write",
       "node --max_old_space_size=6096 ./node_modules/eslint/bin/eslint.js --fix"
     ]

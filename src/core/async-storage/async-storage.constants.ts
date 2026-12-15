@@ -1,0 +1,1 @@
+export const ASYNC_STORAGE = 'ASYNC_STORAGE';

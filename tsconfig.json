@@ -19,13 +19,15 @@
     "forceConsistentCasingInFileNames": false,
     "noFallthroughCasesInSwitch": false,
     "paths": {
-      "@onepe/apps/*": ["apps/*"],
-      "@shared/*": ["libs/shared/*"],
-      "@logger": ["libs/modules/app-logger"],
-      "@monitoring": ["libs/modules/monitoring"],
-      "@modules/*": ["libs/modules/*"],
-      "@configuration/*": ["libs/configurations/src/*"],
-      "@onepe/redis": ["libs/redis/src"]
+      "@shared/*": ["src/shared/*"],
+      "@logger": ["src/modules/app-logger"],
+      "@monitoring": ["src/modules/monitoring"],
+      "@modules/*": ["src/modules/*"],
+      "@configuration/*": ["src/config/*"],
+      "@onepe/redis": ["src/redis"],
+      "@bootstrap/*": ["src/bootstrap/*"],
+      "@core/*": ["src/core/*"],
+      "@http-request": ["src/http-request"]
     }
   }
 }

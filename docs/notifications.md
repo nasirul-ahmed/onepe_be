@@ -238,7 +238,7 @@ PENDING
 
 
 #### Configuration
-Located in ```apps/notification/.env```:
+Located in ```.env```:
 
   * REDIS_HOST/PORT — BullMQ and cache
   * POSTGRES_* — TypeORM database
