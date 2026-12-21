@@ -7,7 +7,7 @@ export enum TransportTypeEnum {
 export interface IAsyncStorageData {
   requestId: string;
   action: string;
-  variables: Record<string, any>;
+  variables?: Record<string, any>;
   transport: TransportTypeEnum;
   kind: string;
   country: string;

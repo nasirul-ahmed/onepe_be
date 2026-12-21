@@ -1,3 +1,3 @@
 export enum FrameworkEnum {
-  EXPRESS = 'EXPRESS',
+  FASTIFY = 'FASTIFY',
 }

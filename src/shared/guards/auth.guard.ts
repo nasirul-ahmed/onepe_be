@@ -4,14 +4,14 @@ import { INTERNAL_ONLY_KEY } from '@shared/decorators/internal-only.decorator';
 import { AUTHENTICATED_KEY } from '@shared/decorators/is-authenticated.decorator';
 import { NotAuthenticatedClientError } from '@shared/errors/client/not-authenticated.error';
 import { NotAuthorizedClientError } from '@shared/errors/client/not-authorized.error';
-import { Request } from 'express';
+import type { FastifyRequest } from 'fastify';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   async canActivate(executionContext: ExecutionContext): Promise<boolean> {
-    const req = executionContext.switchToHttp().getRequest<Request>();
+    const req = executionContext.switchToHttp().getRequest<FastifyRequest>();
 
     const { authError, user } = req;
 

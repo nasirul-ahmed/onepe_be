@@ -7,8 +7,8 @@ import { ErrorCodes } from '@shared/constants/error-codes';
 import { BannerPosition } from '@shared/enums/banner.enum';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
+import { CreateBannerDto, UpdateBannerDto } from '../../dtos/banners.dto';
 import { Banner } from '../database/entities/banner.entity';
-import { CreateBannerDto } from './dtos/create-banner.dto';
 
 export enum Timeframe {
   DAY = 'day',
@@ -66,7 +66,7 @@ export class BannersService {
     return banner;
   }
 
-  async update(id: string, updateBannerDto: any): Promise<Banner> {
+  async update(id: string, updateBannerDto: UpdateBannerDto): Promise<Banner> {
     const banner = await this.findOne(id);
     Object.assign(banner, updateBannerDto);
     return this.bannerRepository.save(banner);

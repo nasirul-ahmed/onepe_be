@@ -20,6 +20,16 @@ export class AppServices {
   async createMultiple(data: Partial<AppService>[]): Promise<{ count: number; items: AppService[] }> {
     const slugs = data.map((s) => s.slug);
 
+    // Duplicates inside the request itself (the DTO validates each item, not the whole array).
+    const duplicateInRequest = slugs.find((slug, index) => slugs.indexOf(slug) !== index);
+    if (duplicateInRequest) {
+      throw new NotValidClientError({
+        context: this,
+        message: `Duplicate slug in request: ${duplicateInRequest}`,
+        code: ErrorCodes.DUPLICATE_SLUG,
+      });
+    }
+
     const existing = await this.appServiceRepository.find({
       where: slugs.map((slug) => ({ slug })),
       select: ['slug'],

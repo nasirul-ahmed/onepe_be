@@ -1,4 +1,9 @@
-import { AuthService } from '@modules/auth';
+import {
+  AuthService,
+  REFRESH_TOKEN_COOKIE,
+  refreshTokenCookieBaseOptions,
+  refreshTokenCookieOptions,
+} from '@modules/auth';
 import {
   Body,
   Controller,
@@ -13,17 +18,22 @@ import {
 import { ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { ErrorCodes } from '@shared/constants';
 import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
-import { OtpType } from '@shared/enums/otp-type.enum';
 import { AuthGuard } from '@shared/guards/auth.guard';
-import { Request, Response } from 'express';
-import { RequestOtpDto } from '../dtos/auth.dto';
+import { RateLimit, RateLimitGuard } from '@shared/guards/rate-limit.guard';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { RefreshTokenDto, RequestOtpDto, VerifyOtpDto } from '../dtos/auth.dto';
+
+const RATE_LIMIT_WINDOW_SECONDS = 300;
 
 @Controller('auth')
+@UseGuards(RateLimitGuard)
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('request-otp')
   @HttpCode(HttpStatus.OK)
+  // Per phone number, not per IP: this creates users and (once SMS is wired up) costs money per call.
+  @RateLimit({ ttl: RATE_LIMIT_WINDOW_SECONDS, limit: 5, bodyKey: 'phone', message: 'Too many OTP requests' })
   @ApiOperation({ summary: 'Request OTP for login' })
   @ApiResponse({ status: 200, description: 'OTP sent successfully' })
   @ApiResponse({ status: 400, description: 'Invalid request' })
@@ -33,36 +43,29 @@ export class AuthController {
 
   @Post('verify-mobile-otp')
   @HttpCode(HttpStatus.OK)
-  async verifyMobileOTP(
-    @Res({ passthrough: true }) response: Response,
-    @Body() data: { phone: string; otp: string; type: OtpType },
-  ) {
+  // Caps brute force across source addresses; OTPService also burns the code after 5 attempts.
+  @RateLimit({ ttl: RATE_LIMIT_WINDOW_SECONDS, limit: 10, bodyKey: 'phone', message: 'Too many verification attempts' })
+  async verifyMobileOTP(@Res({ passthrough: true }) response: FastifyReply, @Body() data: VerifyOtpDto) {
     const result = await this.authService.verifyMobileOTP({
       phone: data.phone,
       otp: data.otp,
       type: data.type,
     });
 
-    response.cookie('refreshToken', result.refresh_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-      path: '/',
-      domain: process.env.COOKIE_DOMAIN || undefined,
-    });
+    response.setCookie(REFRESH_TOKEN_COOKIE, result.refresh_token, refreshTokenCookieOptions());
 
     return { accessToken: result.access_token, user: result.user };
   }
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
+  @RateLimit({ ttl: RATE_LIMIT_WINDOW_SECONDS, limit: 30, bodyKey: 'userId' })
   async refreshTokens(
-    @Req() req: Request,
-    @Res({ passthrough: true }) response: Response,
-    @Body() body?: { userId: string; refreshToken?: string },
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) response: FastifyReply,
+    @Body() body?: RefreshTokenDto,
   ) {
-    const sessionId = req.cookies?.refreshToken || body?.refreshToken;
+    const sessionId = req.cookies?.[REFRESH_TOKEN_COOKIE] || body?.refreshToken;
     const userId = body?.userId;
 
     if (!sessionId || !userId) {
@@ -71,16 +74,9 @@ export class AuthController {
         code: ErrorCodes.REFRESH_TOKEN_NOT_FOUND,
       });
     }
-    const newTokens = await this.authService.refreshToken(sessionId, userId);
+    const newTokens = await this.authService.refreshToken(userId, sessionId);
 
-    response.cookie('refreshToken', newTokens.refresh_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-      path: '/',
-      domain: process.env.COOKIE_DOMAIN || undefined,
-    });
+    response.setCookie(REFRESH_TOKEN_COOKIE, newTokens.refresh_token, refreshTokenCookieOptions());
 
     return {
       access_token: newTokens.access_token,
@@ -91,20 +87,14 @@ export class AuthController {
   @IsAuthenticated(true)
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  async logout(@Req() req: Request, @Res({ passthrough: true }) response: Response) {
-    const sessionId = req.cookies?.refreshToken;
+  async logout(@Req() req: FastifyRequest, @Res({ passthrough: true }) response: FastifyReply) {
+    const sessionId = req.cookies?.[REFRESH_TOKEN_COOKIE];
     const user = req.user;
 
     if (sessionId && user?.id) {
-      await this.authService.logout(sessionId, user.id);
+      await this.authService.logout(user.id, sessionId);
     }
-    response.clearCookie('refreshToken', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      // domain: process.env.COOKIE_DOMAIN || undefined,
-    });
+    response.clearCookie(REFRESH_TOKEN_COOKIE, refreshTokenCookieBaseOptions());
 
     return {
       success: true,

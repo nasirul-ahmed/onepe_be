@@ -11,6 +11,7 @@ import { MobilePlan } from './entities/mobile-plan.entity';
 import { Notification } from './entities/notification.entity';
 import { OperatorCircle } from './entities/operator-circle.entity';
 import { OTP } from './entities/otp.entity';
+import { PaymentWebhookEvent } from './entities/payment-webhook-event.entity';
 import { SearchItem } from './entities/search-item.entity';
 import { ServiceOrder } from './entities/service-order.entity';
 import { Transaction } from './entities/transaction.entity';
@@ -59,11 +60,13 @@ import { Wallet } from './entities/wallet.entity';
             ServiceOrder,
             MobilePlan,
             OperatorCircle,
+            PaymentWebhookEvent,
           ],
           migrationsRun: config.postgres.migrationsRun,
           migrationsTableName: config.postgres.migrationsTableName,
           migrations: [__dirname + '/migrations/*.{ts,js}'],
-          synchronize: process.env.NODE_ENV === 'development', // Enable for development
+          // Always false (see database config). Schema changes are migrations — `yarn migration:run`.
+          synchronize: config.postgres.synchronize,
         };
       },
       inject: [DatabaseConfigService],

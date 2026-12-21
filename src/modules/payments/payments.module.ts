@@ -1,4 +1,5 @@
 import { PaymentsConfigModule } from '@configuration/payments';
+import { PaymentWebhookEvent } from '@modules/database/entities/payment-webhook-event.entity';
 import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
 import { WalletModule } from '@modules/wallet/wallet.module';
 import { BullModule } from '@nestjs/bullmq';
@@ -17,7 +18,7 @@ import { RedisClientConfigModule, RedisClientConfigService } from '@configuratio
 import { RedlockClientModule } from '@modules/redlock/redlock-client.module';
 @Module({
   imports: [
-    TypeOrmModule.forFeature([WalletTopups]),
+    TypeOrmModule.forFeature([WalletTopups, PaymentWebhookEvent]),
     BullModule.registerQueueAsync(NOTIFICATION_QUEUE_CONFIG),
     CacheModule,
     MonitoringModule,

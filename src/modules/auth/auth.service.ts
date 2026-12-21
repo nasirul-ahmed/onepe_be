@@ -1,3 +1,4 @@
+import { ASYNC_STORAGE, asyncLocalStorage } from '@core/async-storage';
 import { User } from '@modules/database/entities/user.entity';
 import { JWTService } from '@modules/jwt/jwt.service';
 import { SessionService } from '@modules/session/session.service';
@@ -18,7 +19,6 @@ import { AuthUser } from '@shared/interfaces/AuthUser';
 import { ISession } from '@shared/interfaces/ISession';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { Queue } from 'bullmq';
-import { ASYNC_STORAGE, asyncLocalStorage } from '@core/async-storage';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
 import { OTPService } from './services/otp.service';
@@ -46,7 +46,7 @@ export class AuthService {
         user = await this.usersService.createWithPhone(phone);
       }
 
-      const otp = await this.otpService.generateOTP(phone, type, user.id);
+      await this.otpService.generateOTP(phone, type, user.id);
 
       // we can use async storage to get user details in the processor and send notification instead of passing user details in the job data, we can optimize this in future
 
@@ -70,7 +70,10 @@ export class AuthService {
 
       this.monitor.info(`Notification queued for OTP request for user ${user.id} and phone ${phone}`);
 
-      return { message: 'OTP sent successfully', otp };
+      // The OTP is never returned to the caller: anyone who can reach this unauthenticated route would
+      // otherwise be able to log in as any phone number. Outside production OTPService stores the fixed
+      // code '123456'; in production delivery depends on an SMS provider, which is not integrated yet.
+      return { message: 'OTP sent successfully' };
     } catch (error) {
       console.error('Error in requestOTP:', error);
       throw error;
@@ -195,7 +198,7 @@ export class AuthService {
       });
 
       if (!user || user.tokenVersion !== session.tokenVersion) {
-        await this.sessionService.revoke(sessionId, session.userId);
+        await this.sessionService.revoke(session.userId, sessionId);
         throw new Error('Session invalidated globally');
       }
 

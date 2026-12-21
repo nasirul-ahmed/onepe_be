@@ -51,8 +51,23 @@ module.exports = {
     'no-restricted-imports': noSelfBarrel(),
   },
   // ESLint 8 overrides replace (not merge) a rule's options, so each entry repeats the relative paths.
-  overrides: Object.entries(SELF_BARREL_ALIASES).map(([dir, aliases]) => ({
-    files: [`${dir}/**/*.ts`],
-    rules: { 'no-restricted-imports': noSelfBarrel(aliases) },
-  })),
+  overrides: [
+    ...Object.entries(SELF_BARREL_ALIASES).map(([dir, aliases]) => ({
+      files: [`${dir}/**/*.ts`],
+      rules: { 'no-restricted-imports': noSelfBarrel(aliases) },
+    })),
+    {
+      // HTTP controllers live only in src/controllers and are registered in AppModule; modules hold services.
+      files: ['src/modules/**/*.ts'],
+      rules: {
+        'no-restricted-syntax': [
+          'error',
+          {
+            selector: "Decorator[expression.callee.name='Controller']",
+            message: 'Controllers belong in src/controllers (registered in AppModule), not in src/modules.',
+          },
+        ],
+      },
+    },
+  ],
 };

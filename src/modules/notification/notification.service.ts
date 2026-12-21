@@ -222,7 +222,7 @@ export class NotificationService {
     );
   }
 
-  // Updates go through UserPreferenceService.update (zod-validated, deep-merged).
+  // Updates go through UserPreferenceService.update (DTO-validated, deep-merged).
   async getUserPreferences(userId: string): Promise<NotificationPreference> {
     const pref = await this.userPreferenceService.getOrCreate(userId);
     return pref.notificationPreferences;

@@ -2,6 +2,7 @@ import { PaymentsService } from '@modules/payments/payments.service';
 import { MonitoringService } from '@monitoring';
 import { Body, Controller, Headers, Post, RawBodyRequest, Req } from '@nestjs/common';
 import { PaymentGateway } from '@shared/enums/payment.enum';
+import type { FastifyRequest } from 'fastify';
 
 @Controller('webhook')
 export class WebhookController {
@@ -13,19 +14,29 @@ export class WebhookController {
   @Post('razorpay')
   async razorpay(
     @Headers('x-razorpay-signature') signature: string,
+    // Razorpay's per-event id. It is what makes the Postgres dedupe row exact rather than derived.
+    @Headers('x-razorpay-event-id') eventId: string,
     @Body() payload: unknown,
-    @Req() req: RawBodyRequest<Request>,
+    @Req() req: RawBodyRequest<FastifyRequest>,
   ): Promise<void> {
-    this.monitoring.debug('Cashfree webhook received', {
-      context: 'WebhookController.cashfree',
+    this.monitoring.debug('Razorpay webhook received', {
+      context: 'WebhookController.razorpay',
       data: {
         hasRawBody: !!req.rawBody,
         rawBodyLength: req.rawBody?.length,
         hasSignature: !!signature,
+        hasEventId: !!eventId,
       },
     });
 
-    await this.paymentService.handleWebhook(PaymentGateway.RAZORPAY, signature, req.rawBody, payload);
+    await this.paymentService.handleWebhook(
+      PaymentGateway.RAZORPAY,
+      signature,
+      req.rawBody,
+      payload,
+      undefined,
+      eventId,
+    );
   }
 
   @Post('cashfree')
@@ -34,7 +45,7 @@ export class WebhookController {
     @Headers('x-webhook-timestamp') timestamp: string,
     @Headers('x-idempotency-key') idempotencyKey: string,
     @Body() payload: unknown,
-    @Req() req: RawBodyRequest<Request>,
+    @Req() req: RawBodyRequest<FastifyRequest>,
   ): Promise<void> {
     // console.log('cashfree_webhook_recieved', { signature, rawBodyLength: req.rawBody?.length, timestamp });
     this.monitoring.debug('Cashfree webhook received', {

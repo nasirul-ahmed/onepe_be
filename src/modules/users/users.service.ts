@@ -1,10 +1,10 @@
-import { UserPreference } from '@modules/database/entities/user-preferences.entity';
 import { MonitoringService } from '@monitoring';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AuthMethod, UserRole, UserStatus } from '@shared/enums/user-enums';
 import { Repository } from 'typeorm';
 import { User } from '../database/entities/user.entity';
+import { SessionService } from '../session/session.service';
 import { WalletService } from '../wallet/wallet.service';
 
 @Injectable()
@@ -12,6 +12,7 @@ export class UsersService {
   constructor(
     private walletService: WalletService,
     private readonly monitor: MonitoringService,
+    private readonly sessionService: SessionService,
     @InjectRepository(User) private usersRepository: Repository<User>,
   ) {}
 
@@ -65,7 +66,14 @@ export class UsersService {
     }
 
     user.status = status;
-    return this.usersRepository.save(user);
+    const saved = await this.usersRepository.save(user);
+
+    // Auth trusts any live session (AuthContextGuard), so blocking a user must end their sessions.
+    if (status === UserStatus.SUSPENDED || status === UserStatus.INACTIVE) {
+      await this.sessionService.revokeAll(userId);
+    }
+
+    return saved;
   }
 
   async updateProfile(userId: string, updateData: Partial<User>): Promise<User> {

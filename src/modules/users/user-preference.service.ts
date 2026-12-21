@@ -2,8 +2,8 @@ import { UserPreference } from '@modules/database/entities/user-preferences.enti
 import { MonitoringService } from '@monitoring';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { AddContactSchema, UpdateContactSchema, UserPreferenceUpdateSchema } from '@shared/zod-schemas/user-preference';
 import { Repository } from 'typeorm';
+import { AddContactDto, UpdateContactDto, UpdateUserPreferenceDto } from '../../dtos/user-preference.dto';
 import { Contact } from './interfaces/contact.interface';
 
 @Injectable()
@@ -28,9 +28,14 @@ export class UserPreferenceService {
     return pref;
   }
 
-  // we will accept raw input, using Zod we will validate
-  async update(userId: string, updates: unknown): Promise<UserPreference> {
-    const parsed = UserPreferenceUpdateSchema.parse(updates);
+  // Input is validated by the controller's ValidationPipe (UpdateUserPreferenceDto, unknown fields rejected).
+  async update(userId: string, updates: UpdateUserPreferenceDto): Promise<UserPreference> {
+    // Clients send `theme`; the column is `userPreferredTheme`. Copy only defined fields onto the entity.
+    const { theme, ...rest } = updates;
+    const parsed: Partial<UserPreference> = Object.fromEntries(
+      Object.entries(rest).filter(([, value]) => value !== undefined),
+    );
+    if (theme !== undefined) parsed.userPreferredTheme = theme;
 
     if (Object.keys(parsed).length === 0) {
       return this.getOrCreate(userId);
@@ -67,8 +72,7 @@ export class UserPreferenceService {
   // Contact Helpers
   // ============================================
 
-  async addContact(userId: string, input: unknown): Promise<UserPreference> {
-    const contact = AddContactSchema.parse(input);
+  async addContact(userId: string, contact: AddContactDto): Promise<UserPreference> {
     const pref = await this.getOrCreate(userId);
 
     const exists = pref.savedContacts.find((c) => c.phone === contact.phone);
@@ -81,10 +85,8 @@ export class UserPreferenceService {
     return pref;
   }
 
-  async updateContact(userId: string, phone: string, input: unknown): Promise<UserPreference> {
-    const updates = UpdateContactSchema.parse(input);
-
-    let pref = await this.getOrCreate(userId);
+  async updateContact(userId: string, phone: string, updates: UpdateContactDto): Promise<UserPreference> {
+    const pref = await this.getOrCreate(userId);
 
     const index = pref.savedContacts.findIndex((c) => c.phone === phone);
     if (index === -1) {

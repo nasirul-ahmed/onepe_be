@@ -1,13 +1,30 @@
+// pm2 cluster mode: N copies of the same app share port 3000 (Node cluster round-robin).
+//
+// Postgres connection budget: every instance opens its own TypeORM pool of POSTGRES_POOL_MAX (default 20).
+//   instances × POSTGRES_POOL_MAX + migrations/admin/monitoring  <  max_connections − superuser_reserved_connections
+//   Local (2026-12-17): max_connections 100, reserved 3 → 4 × 20 = 80 leaves 17 spare. Check every environment
+//   (`SHOW max_connections;`) before raising instances, or lower POSTGRES_POOL_MAX.
+//
+// Safe with several instances today: each runs a BullMQ worker on be_notification_queue (jobs are claimed
+// once), service-order events are handled in the process that emits them, and @nestjs/schedule crons are
+// not enabled (CLAUDE.md Known issue #2). Enabling crons means every instance runs every cron: see
+// .claude/rules/redis-queues-workers.md first.
+//
+// NODE_ENV is deliberately not set here: it comes from .env. Forcing 'development' turned on TypeORM
+// synchronize (Known issue #5) and non-secure cookies in every instance.
+const env = require('dotenv').config({ path: '.env' });
+
 module.exports = {
   apps: [
     {
       name: 'onepe-be',
       script: 'dist/main.js',
-      exec_mode: 'fork',
-      env: {
-        NODE_ENV: 'development',
-        PORT: 3000,
-      },
+      exec_mode: 'cluster',
+      instances: 4,
+      // enableShutdownHooks() closes the HTTP server, DB pool and BullMQ worker; give it time before SIGKILL
+      // (pm2's default is 1.6 s).
+      kill_timeout: 10000,
+      env,
     },
   ],
 };

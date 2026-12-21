@@ -24,7 +24,19 @@ export class CashfreeProvider extends BasePaymentProvider {
     const isProduction = this.configService.getEnvironment('cashfree') === 'PRODUCTION';
     const environment = isProduction ? CFEnvironment.PRODUCTION : CFEnvironment.SANDBOX;
 
-    this.client = new Cashfree(environment, this.configService.cashfree.appId, this.configService.cashfree.secretKey);
+    // 7th argument XEnableErrorAnalytics defaults to true in cashfree-pg 5.x: the SDK then calls Sentry.init on
+    // Cashfree's own Sentry project with 100% tracing and profiling, which instruments every request, SQL query
+    // and Redis call in this process (measured 2.4x slower on authenticated routes) and may ship our traces to them.
+    const enableErrorAnalytics = false;
+    this.client = new Cashfree(
+      environment,
+      this.configService.cashfree.appId,
+      this.configService.cashfree.secretKey,
+      undefined,
+      undefined,
+      undefined,
+      enableErrorAnalytics,
+    );
   }
 
   async createOrder<T = any>(createPaymentDto: CreatePayment): Promise<T> {

@@ -1,4 +1,4 @@
-import { IsMobilePhone, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsMobilePhone, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export class InitiateRechargeDto {
   @IsString()
@@ -12,11 +12,10 @@ export class InitiateRechargeDto {
   @IsOptional()
   circleId?: string;
 
-  @IsString()
-  @IsOptional()
-  planId?: string;
-
-  @IsNumber()
-  @Min(1)
-  amount: number;
+  /**
+   * The only accepted source of the amount. The charged value is read from `mobile_plans` server-side —
+   * an amount sent by the client is not trusted and is no longer part of this contract.
+   */
+  @IsUUID()
+  planId: string;
 }

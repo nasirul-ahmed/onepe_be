@@ -1,6 +1,11 @@
+import { AppConfigModule } from '@configuration/app';
+import { RedisClientConfigModule } from '@configuration/redis-client';
 import { AppServiceModule } from '@modules/app-services/app-services.module';
 import { AuthModule } from '@modules/auth';
 import { BannersModule } from '@modules/banners/banners.module';
+import { DatabaseModule } from '@modules/database';
+import { PlansModule } from '@modules/mobile-plans/plans.module';
+import { NotificationModule } from '@modules/notification/notification.module';
 import { PaymentsModule } from '@modules/payments/payments.module';
 import { SearchModule } from '@modules/search/search.module';
 import { ServiceOrderModule } from '@modules/service-order/service-order.module';
@@ -8,20 +13,19 @@ import { MobileRechargeModule } from '@modules/services/mobile-recharge/mobile-r
 import { SessionModule } from '@modules/session/session.module';
 import { UsersModule } from '@modules/users/users.module';
 import { WalletModule } from '@modules/wallet/wallet.module';
-import { ClassSerializerInterceptor, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { APP_INTERCEPTOR } from '@nestjs/core';
-import { EventEmitterModule } from '@nestjs/event-emitter';
-import { AppConfigModule } from '@configuration/app';
-import { RedisClientConfigModule } from '@configuration/redis-client';
-import { DatabaseModule } from '@modules/database';
-import { NotificationModule } from '@modules/notification/notification.module';
 import { MonitoringModule } from '@monitoring';
+import { Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { EventEmitterModule } from '@nestjs/event-emitter';
+import { ScheduleModule } from '@nestjs/schedule';
+import { GlobalRichExceptionFilter } from '@shared/fliters/GlobalExceptionFilter';
+import { AuthContextGuard } from '@shared/guards/auth-context.guard';
 import { AsyncSessionInterceptor } from '@shared/interceptors/async-session.interceptors';
-import { HealthController } from './controllers/health.controller';
-import { JwtMiddleware } from '@shared/middlewares/jwt.middleware';
+import { SerializerInterceptor } from '@shared/interceptors/serializer.interceptor';
 import { AppServicesController } from './controllers/app-services.controller';
 import { AuthController } from './controllers/auth.controller';
 import { BannerController } from './controllers/banner.controller';
+import { HealthController } from './controllers/health.controller';
 import { PlansController } from './controllers/mobile-plans.controller';
 import { MobileRechargeController } from './controllers/mobile-recharge.controller';
 import { SearchController } from './controllers/search.controller';
@@ -29,7 +33,6 @@ import { ServiceOrderController } from './controllers/service-order.controller';
 import { UserController } from './controllers/user.controller';
 import { WalletController } from './controllers/wallet.controller';
 import { WebhookController } from './controllers/webhook.controller';
-import { PlansModule } from '@modules/mobile-plans/plans.module';
 
 @Module({
   imports: [
@@ -38,6 +41,10 @@ import { PlansModule } from '@modules/mobile-plans/plans.module';
     DatabaseModule,
     RedisClientConfigModule,
     EventEmitterModule.forRoot(),
+    // Activates every @Cron in the app — today only ServiceOrderScheduler. The API, the BullMQ
+    // processor and the crons share one process, and under pm2 cluster mode every instance runs every
+    // cron, so each cron body coordinates with a per-order Redlock.
+    ScheduleModule.forRoot(),
     AuthModule,
     BannersModule,
     UsersModule,
@@ -66,18 +73,22 @@ import { PlansModule } from '@modules/mobile-plans/plans.module';
   ],
   providers: [
     {
+      provide: APP_FILTER,
+      useClass: GlobalRichExceptionFilter,
+    },
+    // Resolves request.user / request.authError for every route; never blocks (see the guard).
+    {
+      provide: APP_GUARD,
+      useClass: AuthContextGuard,
+    },
+    {
       provide: APP_INTERCEPTOR,
       useClass: AsyncSessionInterceptor,
     },
     {
       provide: APP_INTERCEPTOR,
-      useClass: ClassSerializerInterceptor,
+      useClass: SerializerInterceptor,
     },
   ],
 })
-export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer) {
-    consumer.apply(JwtMiddleware).forRoutes('*');
-    // .forRoutes({ path: 'wallet/*', method: RequestMethod.POST });
-  }
-}
+export class AppModule {}

@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { OtpType } from '@shared/enums/otp-type.enum';
-import { IsOptional, IsPhoneNumber, IsString, Length } from 'class-validator';
+import { IsEnum, IsOptional, IsPhoneNumber, IsString, Length } from 'class-validator';
 
 export class RequestOtpDto {
   @ApiProperty({ example: '+1234567890' })
@@ -11,7 +11,6 @@ export class RequestOtpDto {
   @ApiProperty({ example: 'LOGIN' })
   @IsString()
   type: OtpType;
-
 }
 
 export class VerifyOtpDto {
@@ -24,6 +23,12 @@ export class VerifyOtpDto {
   @IsString()
   @Length(6, 6)
   otp: string;
+
+  // Optional for client compatibility: the verify body was never validated before.
+  @ApiProperty({ enum: OtpType, required: false })
+  @IsOptional()
+  @IsEnum(OtpType)
+  type?: OtpType;
 }
 
 export class RefreshTokenDto {
@@ -31,6 +36,12 @@ export class RefreshTokenDto {
   @IsString()
   @IsOptional()
   refreshToken?: string;
+
+  // Optional here so the controller keeps returning REFRESH_TOKEN_NOT_FOUND when it is missing.
+  @ApiProperty({ required: false })
+  @IsString()
+  @IsOptional()
+  userId?: string;
 }
 
 export class AuthResponseDto {

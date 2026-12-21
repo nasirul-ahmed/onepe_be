@@ -9,7 +9,6 @@ import { Currency, WalletStatus } from '@shared/enums/wallet.enum';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { DataSource, EntityManager, Repository } from 'typeorm';
-import { CacheService } from '../cache/cache.service';
 import { Transaction } from '../database/entities/transaction.entity';
 import { User } from '../database/entities/user.entity';
 import { LedgerEntryType } from '../database/entities/wallet-ledger.entity';
@@ -35,7 +34,6 @@ export class WalletService {
   constructor(
     private monitor: MonitoringService,
     private dataSource: DataSource,
-    private cacheService: CacheService,
     private ledgerService: WalletLedgerService,
     private readonly db: DatabaseService,
     @InjectRepository(Wallet) private readonly walletRepository: Repository<Wallet>,
@@ -54,15 +52,15 @@ export class WalletService {
     return this.walletRepository.save(wallet);
   }
 
-  async getWallet(userId: string): Promise<Wallet> {
-    const cacheKey = `wallet:${userId}`;
-    const cached = await this.cacheService.getCache<Wallet>(cacheKey);
-    if (cached) {
-      return cached;
-    }
+  /**
+   * Display read of the balance fields. One query on the unique userId index; no user relation and no
+   * cache (Postgres answers in well under a millisecond, and a cache-aside copy can serve a stale balance).
+   * Money-moving methods never use this: they read the wallet row under a pessimistic lock.
+   */
+  async getWallet(userId: string): Promise<Pick<Wallet, 'id' | 'balance' | 'heldBalance'>> {
     const wallet = await this.walletRepository.findOne({
-      where: { user: { id: userId } },
-      relations: ['user'],
+      where: { userId },
+      select: { id: true, balance: true, heldBalance: true },
     });
     if (!wallet) {
       throw new NotFoundClientError({
@@ -71,8 +69,6 @@ export class WalletService {
         context: {},
       });
     }
-    // Cache wallet for 60 seconds
-    await this.cacheService.setCache({ key: cacheKey, data: wallet, expire: 60 });
     return wallet;
   }
 
@@ -243,9 +239,6 @@ export class WalletService {
         newAvailableBalance: availableBalance - amount,
       });
 
-      // Invalidate cache
-      await this.cacheService.delCache(`wallet:${userId}`);
-
       return {
         wallet,
         transaction,
@@ -350,8 +343,6 @@ export class WalletService {
       );
 
       await queryRunner.commitTransaction();
-      // Invalidate cache
-      await this.cacheService.delCache(`wallet:${transaction.userId}`);
 
       this.monitor.log('info', 'Wallet hold confirmed', {
         userId: transaction.userId,
@@ -467,9 +458,6 @@ export class WalletService {
 
       await queryRunner.commitTransaction();
 
-      // Invalidate cache
-      await this.cacheService.delCache(`wallet:${transaction.userId}`);
-
       this.monitor.log('info', 'Wallet hold released', {
         userId: transaction.userId,
         transactionId,
@@ -561,9 +549,6 @@ export class WalletService {
     };
 
     const result = em ? await execute(em) : await this.dataSource.transaction(execute);
-
-    // Invalidate cache — always outside transaction
-    await this.cacheService.delCache(`wallet:${input.userId}`);
 
     return result;
   }

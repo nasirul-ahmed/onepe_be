@@ -1,4 +1,4 @@
-import { ServiceOrderRepository } from '@modules/database/repositories/service-order.repository';
+import { MAX_RETRIES, ServiceOrderRepository } from '@modules/database/repositories/service-order.repository';
 import { RedlockClient } from '@modules/redlock/redlock.client';
 import { MonitoringService } from '@monitoring';
 import { Injectable, Logger } from '@nestjs/common';
@@ -10,6 +10,7 @@ import { ServiceOrderProcessor } from './service-order.processor';
 
 const EXPIRY_MS = 90_000;
 const LOCK_TTL_MS = 55_000; // just under 1 minute, matches cron interval
+const SWEEP_BATCH = 50;
 
 @Injectable()
 export class ServiceOrderScheduler {
@@ -25,7 +26,7 @@ export class ServiceOrderScheduler {
 
   @Cron(CronExpression.EVERY_30_SECONDS)
   async pollPendingOrders(): Promise<void> {
-    const orders = await this.orderRepo.findPendingDue(50);
+    const orders = await this.orderRepo.findPendingDue(SWEEP_BATCH);
 
     if (orders.length === 0) return;
 
@@ -34,29 +35,104 @@ export class ServiceOrderScheduler {
     await Promise.allSettled(orders.map((order) => this.pollOne(order.id)));
   }
 
+  /**
+   * Last chance to resolve an order that has outlived its retry window.
+   *
+   * Elapsed time is not an outcome: the provider may still have delivered the recharge. So this asks the
+   * provider once more and only finalizes on a definite answer. Anything else leaves the hold in place
+   * and parks the order at the retry ceiling for a human to reconcile — releasing the funds here is what
+   * would hand out a free recharge when the provider later reports success.
+   */
   @Cron(CronExpression.EVERY_MINUTE)
   async expireStaleOrders(): Promise<void> {
     const before = new Date(Date.now() - EXPIRY_MS);
-    const stale = await this.orderRepo.findStaleOrders(before);
+    const stale = await this.orderRepo.findStaleOrders(before, SWEEP_BATCH);
 
     if (stale.length === 0) return;
 
-    this.monitor.warn(`Expiring ${stale.length} stale orders`);
+    this.monitor.warn(`Resolving ${stale.length} stale orders`);
 
-    await Promise.allSettled(
-      stale.map((o) => this.processor.finalizeFailed(o.id, 'Order expired — no provider confirmation within 90s')),
-    );
+    await Promise.allSettled(stale.map((order) => this.resolveStaleOne(order.id)));
+  }
+
+  private async resolveStaleOne(orderId: string): Promise<void> {
+    // Same lock key as pollOne: the two crons must never finalize the same order concurrently, and with
+    // pm2 cluster mode every instance runs every cron.
+    const lock = await this.acquireOrderLock(orderId);
+
+    if (!lock) return;
+
+    try {
+      const order = await this.orderRepo.findById(orderId);
+
+      // Re-read under the lock — the poller may have finalized it since the sweep query.
+      if (!order || order.retryCount >= MAX_RETRIES) return;
+
+      const status = await this.queryProviderStatus(order.id, order.providerReferenceId, order.metadata?.operatorId);
+
+      if (status?.status === ProviderStatus.SUCCESS) {
+        await this.processor.finalizeSuccess(orderId, status.providerReferenceId);
+        return;
+      }
+
+      if (status?.status === ProviderStatus.FAILED) {
+        await this.processor.finalizeFailed(orderId, status.message || 'Provider reported failure');
+        return;
+      }
+
+      await this.parkForVerification(orderId, status === null);
+    } finally {
+      await this.redlock.unlock(lock);
+    }
+  }
+
+  /**
+   * Unknown outcome. The hold stays, the order stays PENDING, and `retryCount` is pushed to the ceiling
+   * so neither cron picks it up again. This needs an operator or a reconciliation job to clear.
+   */
+  private async parkForVerification(orderId: string, providerUnreachable: boolean): Promise<void> {
+    const reason = providerUnreachable
+      ? 'Provider status unavailable after expiry — outcome unknown, funds still held'
+      : 'Provider still reports pending after expiry — outcome unknown, funds still held';
+
+    await this.orderRepo.update(orderId, {
+      retryCount: MAX_RETRIES,
+      failureReason: reason,
+    });
+
+    this.monitor.error(`Order ${orderId} needs manual verification: ${reason}`, {
+      context: ServiceOrderScheduler.name,
+      data: { orderId },
+    });
+  }
+
+  /** Returns null when the provider could not be asked at all (no reference id, or the call threw). */
+  private async queryProviderStatus(orderId: string, providerReferenceId?: string, operatorId?: string) {
+    if (!providerReferenceId) return null;
+
+    try {
+      return await this.providerFactory.resolve(operatorId).checkStatus({ orderId, providerReferenceId });
+    } catch (error) {
+      this.monitor.error(`Status check failed for order ${orderId}`, { context: ServiceOrderScheduler.name, error });
+      return null;
+    }
+  }
+
+  private async acquireOrderLock(orderId: string) {
+    try {
+      return await this.redlock.lock(`lock:order:${orderId}`, LOCK_TTL_MS);
+    } catch {
+      // Held by another instance or another cron in this one; it will be picked up on the next sweep.
+      this.logger.debug(`Order ${orderId} locked elsewhere, skipping`);
+      return null;
+    }
   }
 
   private async pollOne(orderId: string): Promise<void> {
     // Distributed lock — prevents double-processing if cron overlaps
-    const lockKey = `lock:order:${orderId}`;
-    const acquired = await this.redlock.lock(lockKey, LOCK_TTL_MS);
+    const acquired = await this.acquireOrderLock(orderId);
 
-    if (!acquired) {
-      this.logger.debug(`Order ${orderId} locked by another instance, skipping`);
-      return;
-    }
+    if (!acquired) return;
 
     try {
       const order = await this.orderRepo.findById(orderId);

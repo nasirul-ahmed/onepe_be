@@ -1,9 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThan, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { ServiceOrder, ServiceOrderStatus } from '../entities/service-order.entity';
 
-const MAX_RETRIES = 3;
+/**
+ * Retry budget for provider polling. Also the marker the scheduler uses to park an order it could not
+ * resolve: `retryCount >= MAX_RETRIES` takes an order out of both the poll and the expiry sweep.
+ */
+export const MAX_RETRIES = 3;
 
 @Injectable()
 export class ServiceOrderRepository {
@@ -52,12 +56,18 @@ export class ServiceOrderRepository {
     return this.repo.update({ id }, data).then(() => undefined);
   }
 
-  findStaleOrders(before: Date): Promise<ServiceOrder[]> {
-    return this.repo.find({
-      where: {
-        status: ServiceOrderStatus.PENDING,
-        createdAt: LessThan(before),
-      },
-    });
+  /**
+   * Bounded, and skips orders already parked at the retry ceiling — without that filter every sweep
+   * would re-pick the same unresolved orders forever.
+   */
+  findStaleOrders(before: Date, limit = 50): Promise<ServiceOrder[]> {
+    return this.repo
+      .createQueryBuilder('o')
+      .where('o.status = :status', { status: ServiceOrderStatus.PENDING })
+      .andWhere('o.createdAt < :before', { before })
+      .andWhere('o.retryCount < :max', { max: MAX_RETRIES })
+      .orderBy('o.createdAt', 'ASC')
+      .limit(limit)
+      .getMany();
   }
 }

@@ -1,37 +1,40 @@
 import { BannersService, Timeframe } from '@modules/banners/banners.service';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { IsInternalOnly } from '@shared/decorators/internal-only.decorator';
+import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
 import { BannerPosition } from '@shared/enums/banner.enum';
 import { AuthGuard } from '@shared/guards/auth.guard';
-import { ZodValidationPipe } from '@shared/pipes/zod-validation.pipe';
-import { createBannerSchema, updateBannerSchema } from '@shared/zod-schemas/banners.schema';
-import { CreateBannerDto, UpdateBannerDto } from '../dtos/banners.dto';
+import { createValidationPipe } from '@shared/pipes/validation.pipe';
+import { BannerListQueryDto, CreateBannerDto, UpdateBannerDto } from '../dtos/banners.dto';
 
+/**
+ * Reads stay open to any caller (banners render in the app shell). Every write and the stats summary
+ * require an authenticated CMS user: `@IsInternalOnly(true)` is enforced by AuthGuard against
+ * `user.isAdmin` (role === UserRole.CMS).
+ */
 @Controller('banners')
 @UseGuards(AuthGuard)
-// @IsAuthenticated(true)
 export class BannerController {
   constructor(private readonly bannerService: BannersService) {}
 
   @Post()
-  async createBanner(@Body(new ZodValidationPipe(createBannerSchema)) body: CreateBannerDto) {
+  @IsAuthenticated(true)
+  @IsInternalOnly(true)
+  // whitelist strips unknown fields: the body is passed to bannerRepository.create().
+  async createBanner(@Body(createValidationPipe({ whitelist: true })) body: CreateBannerDto) {
     return this.bannerService.create(body);
   }
 
   @Get()
-  async getAllBanners(
-    @Query('page') page = 1,
-    @Query('limit') limit = 10,
-    @Query('isActive') isActive?: boolean,
-    @Query('type') type?: string,
-    @Query('position') position?: BannerPosition,
-  ) {
-    const filters: any = {};
+  async getAllBanners(@Query() query: BannerListQueryDto) {
+    const { page, limit, isActive, type, position } = query;
+    const filters: { isActive?: boolean; type?: string; position?: BannerPosition } = {};
 
     if (isActive !== undefined) filters.isActive = isActive;
     if (type) filters.type = type;
     if (position) filters.position = position;
 
-    return this.bannerService.findAll(Number(page), Number(limit), filters);
+    return this.bannerService.findAll(page, limit, filters);
   }
 
   @Get(':id')
@@ -40,15 +43,19 @@ export class BannerController {
   }
 
   @Patch(':id')
+  @IsAuthenticated(true)
+  @IsInternalOnly(true)
   async updateBanner(
     @Param('id') id: string,
-    @Body(new ZodValidationPipe(updateBannerSchema))
+    @Body(createValidationPipe({ whitelist: true }))
     body: UpdateBannerDto,
   ) {
     return this.bannerService.update(id, body);
   }
 
   @Delete(':id')
+  @IsAuthenticated(true)
+  @IsInternalOnly(true)
   async deleteBanner(@Param('id') id: string) {
     return this.bannerService.remove(id);
   }
@@ -71,6 +78,8 @@ export class BannerController {
   }
 
   @Get('stats/summary')
+  @IsAuthenticated(true)
+  @IsInternalOnly(true)
   async getStats(@Query('timeframe') timeframe: Timeframe = Timeframe.WEEK) {
     return this.bannerService.getBannerStats(timeframe);
   }

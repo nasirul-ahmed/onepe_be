@@ -5,6 +5,7 @@ import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
+import { ServiceOrderHistoryQueryDto } from '../dtos/service-order.dto';
 
 @ApiTags('Service Orders')
 @UseGuards(AuthGuard)
@@ -23,13 +24,8 @@ export class ServiceOrderController {
   // Full transaction history across all services — for home screen / history tab
   @Get()
   @ApiOperation({ summary: 'Paginated order history across all services' })
-  getHistory(
-    @Req() req: AuthenticatedRequest,
-    @Query('page') page = 1,
-    @Query('limit') limit = 20,
-    @Query('serviceType') serviceType?: string, // optional filter
-  ) {
-    return this.service.getHistory(req.user.id, +page, +limit);
+  getHistory(@Req() req: AuthenticatedRequest, @Query() query: ServiceOrderHistoryQueryDto) {
+    return this.service.getHistory(req.user.id, query.page, query.limit);
   }
 
   // Admin / internal — provider health

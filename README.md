@@ -1,115 +1,196 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# onepe_be
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Backend for a wallet, payments and mobile-recharge app (Paytm / PhonePe class). One NestJS application (Fastify, TypeORM, PostgreSQL, Redis, BullMQ). Backend only; there is no frontend in this repo.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://coveralls.io/github/nestjs/nest?branch=master" target="_blank"><img src="https://coveralls.io/repos/github/nestjs/nest/badge.svg?branch=master#9" alt="Coverage" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+> **Keep this file current.** When you add, change or remove a feature, update the matching section in the same change (endpoint tables, status values, the feature-status table, known gaps). Conventions and engineering rules live in `CLAUDE.md` and `.claude/rules/`, not here.
 
-## Description
+## Contents
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+- [Getting started](#getting-started)
+- [Feature status](#feature-status)
+- [Tech stack](#tech-stack)
+- [Application structure](#application-structure)
+- [API overview](#api-overview)
+- [Core flows](#core-flows)
+- [Data model](#data-model)
+- [Integrations](#integrations)
+- [Known gaps](#known-gaps)
 
-## Project setup
+## Getting started
 
-```bash
-$ npm install
+Setup and run steps are kept in one place so they don't drift:
+
+- **Commands** (infra with Docker, dev server, build, lint, tests, migrations): the Commands section of [CLAUDE.md](CLAUDE.md#commands).
+- **Environment variables:** copy [example.env](example.env) to `.env` and fill it in. Never commit the real `.env`.
+- **Conventions and engineering rules:** [CLAUDE.md](CLAUDE.md) and [.claude/rules/](.claude/rules/).
+- **Deeper docs:** [docs/notifications.md](docs/notifications.md), [docs/banners.md](docs/banners.md), [docs/database-migrations.md](docs/database-migrations.md).
+
+## Feature status
+
+| Area | Status | Notes |
+|---|---|---|
+| Phone OTP login, sessions, refresh, logout | Working, but not safe for production | The OTP is returned in the API response and never sent by SMS (see Known gaps) |
+| User profile and preferences (saved contacts, notification prefs, theme, language) | Working | |
+| Wallet (balance, history) | Working | Integer paise, pessimistic row locks |
+| Wallet top-up via payment gateway | Working | Cashfree is hard-coded for top-ups; Razorpay adapter and webhook exist |
+| Mobile recharge (initiate, status, operator detection) | Working with the demo provider only | No real recharge provider integrated yet |
+| Service orders (history, provider stats) | Working | |
+| Mobile plans catalogue | Working | Data comes from a monthly sync, but the sync job is not enabled (see Known gaps) |
+| Banners, service catalogue, search | Working | |
+| Notifications (push, in-app, email, SMS channels) | Partly in use | Push is queued for login alerts, new-device logins, wallet credited, payment failed or refunded. Nothing notifies about recharge results |
+| Referrals / invitations | Parked | Compiles but is not wired into the app; code paths throw `NotImplementedException` |
+| Bill payments, DTH, FASTag, electricity, etc. | Not started | The `ServiceType` enum lists them; only mobile recharge has an implementation |
+| Refunds, reconciliation, double-entry ledger | Not started | |
+
+## Tech stack
+
+- Node.js, TypeScript, NestJS 10 on Fastify 4; single deployable app, each process serves HTTP and the notification queue worker. Runs as one process (`yarn start:prod`) or a pm2 cluster of 4 (`yarn start:cluster`)
+- PostgreSQL 15 (source of truth) with TypeORM 0.3
+- Redis 7: sessions, cache, locks (Redlock), BullMQ queue
+- Payments: Razorpay and Cashfree. Push: Firebase Cloud Messaging
+- Validation: class-validator DTOs; errors are `{ code: 2007, message, errors }` with HTTP 422. API docs: Swagger decorators are present on some controllers
+
+## Application structure
+
+```
+src/main.ts, app.module.ts   bootstrap and the single root module
+src/controllers/             HTTP controllers (thin; they delegate to modules)
+src/modules/<domain>/        feature modules
+src/config/<area>/           environment to typed config classes
+src/shared/                  enums, errors, guards, decorators, pipes, validators, interceptors, helpers
 ```
 
-## Compile and run the project
+| Module | Responsibility |
+|---|---|
+| `auth`, `jwt`, `session` | OTP login, access/refresh JWTs, Redis-backed sessions per user and device |
+| `users` | Profile and user preferences (saved contacts, notification toggles) |
+| `wallet`, `transactions` | Wallet balance, holds, credits, ledger, transaction records |
+| `payments` | Gateway adapters (Cashfree, Razorpay), top-up orders, webhook handling |
+| `services/mobile-recharge` | Recharge initiation and operator detection |
+| `service-order` | Order lifecycle, async processing, scheduler, provider stats |
+| `provider` | Recharge provider adapters and selection (demo provider only) |
+| `mobile-plans` | Plan catalogue and the monthly sync from the plans API |
+| `notification` | Push, email, SMS and in-app delivery through a BullMQ queue |
+| `banners`, `app-services`, `search` | Home-screen banners, service catalogue, search items |
+| `cache`, `local-cache`, `redlock`, `monitoring`, `app-logger`, `database` | Infrastructure |
+| `invitations` | Parked (see Feature status) |
 
-```bash
-# development
-$ npm run start
+## API overview
 
-# watch mode
-$ npm run start:dev
+A global guard (`AuthContextGuard`) reads the access token, checks the session still exists and sets the user, but it never rejects a request. A route is only protected when its controller applies `AuthGuard` together with `@IsAuthenticated(true)`. Several routes lack that and are open (see Known gaps), so the Access column below is what the code does today, not what is intended.
 
-# production mode
-$ npm run start:prod
+**Auth** (`/auth`)
+
+| Route | Access | Purpose |
+|---|---|---|
+| `POST /auth/request-otp` | Public | Create an OTP for a phone number (creating the user if new). Returns the OTP in the response |
+| `POST /auth/verify-mobile-otp` | Public | Verify the OTP; returns an access token and sets the refresh token as an httpOnly cookie |
+| `POST /auth/refresh` | Cookie | Issue new tokens |
+| `POST /auth/logout` | Auth | End the session |
+
+**User** (`/user`, auth)
+
+| Route | Purpose |
+|---|---|
+| `GET /user/profile` | Current user profile |
+| `GET`, `PATCH /user/preference` | Read and update preferences (language, currency, theme, notification toggles) |
+| `POST /user/preference/contacts` | Add a saved contact |
+| `PATCH`, `DELETE /user/preference/contacts/:phone` | Update or remove a saved contact |
+| `GET /user/preference/contacts/due` | Saved contacts whose recharge is due |
+
+**Wallet** (`/wallet`, auth)
+
+| Route | Purpose |
+|---|---|
+| `GET /wallet/balance` | Current balance |
+| `POST /wallet/trasaction-history` | Paginated transactions (the route name is misspelled in the code; clients depend on it) |
+| `POST /wallet/topup-history` | Paginated top-ups |
+| `POST /wallet/topup-initiate` | Create a gateway order for a top-up (amount 1 to 50,000 INR) |
+
+**Recharge and orders** (auth)
+
+| Route | Purpose |
+|---|---|
+| `POST /services/mobile-recharge/initiate` | Place a recharge: holds the amount in the wallet and creates a service order |
+| `GET /services/mobile-recharge/status/:orderId` | Order status |
+| `GET /services/mobile-recharge/operator?number=` | Detect operator for a mobile number |
+| `GET /service-orders`, `GET /service-orders/:orderId` | Order history and detail |
+| `GET /service-orders/admin/provider-stats` | Provider success statistics (admin) |
+| `GET /plans`, `GET /plans/categories` | Mobile plans and plan categories |
+
+**Catalogue and content** (`/banners`, `/app-services`, `/search`)
+
+- Banners: CRUD, active list, impression and click tracking, summary stats
+- App services: list, get by slug, bulk create
+- Search: query search items, add an item
+
+**Webhooks and health** (public; gateways call these)
+
+- `POST /webhook/razorpay`, `POST /webhook/cashfree`: payment status callbacks
+- `GET /health`
+
+## Core flows
+
+### Login
+Request OTP (6 digits, valid 5 minutes for login) then verify. On success the API returns a short-lived access token and sets a refresh token cookie (7 days). Sessions live in Redis and can be revoked per session or for all of a user's devices.
+
+### Wallet top-up
+1. Client calls `topup-initiate`; the server creates a gateway order and a top-up record.
+2. The user pays at the gateway.
+3. The gateway calls the webhook. The server verifies it, locks on the gateway order id, checks the top-up is not already final, and credits the wallet. The client's own report of success is never trusted.
+
+### Mobile recharge
+1. `initiate` reserves the amount in the wallet (a hold, keyed by the order id) and creates a service order.
+2. An in-process event starts the order processor, which calls the recharge provider.
+3. Success confirms the hold (money is spent). Failure releases it (money returns).
+
+Service order states and allowed transitions:
+
+```
+INITIATED -> PROCESSING, FAILED
+PROCESSING -> PENDING, SUCCESS, FAILED
+PENDING -> SUCCESS, FAILED
+SUCCESS, FAILED: terminal
 ```
 
-## Run tests
+### Notifications
+Notifications go through a BullMQ queue (up to 3 attempts, exponential backoff). Single sends are processed directly; sends to more than 50 users are queued as a bulk job. Channels: push (FCM), email, SMS, in-app. Delivery respects each user's preferences stored in `user_preferences`. Push and the other channels are delivery only; they never decide a payment outcome. Triggers today: login alert on OTP request, new-device login, wallet credited, payment failed or refunded.
 
-```bash
-# unit tests
-$ npm run test
+## Data model
 
-# e2e tests
-$ npm run test:e2e
+- **Users and access:** `users`, `otps`, `user_devices`, `user_preferences`, `cms_users`
+- **Money:** `wallets`, `wallet_ledger` (one entry per balance change, with the balance after), `transactions`, `wallet_topups`, `payment_gateways`
+- **Orders:** `service_orders`, `operator_circles`, `mobile_plans`
+- **Content:** `app_banners`, `app_services`, `search_items`
+- **Notifications:** `notifications`
+- **Referrals (parked):** `invitations`, `invitation_configs`, `user_referral_stats`
 
-# test coverage
-$ npm run test:cov
-```
+Money rules that matter when touching this code:
+- Wallet, ledger, transactions and top-ups store integer **paise**. `service_orders.amount` and `mobile_plans` store decimal **rupees**. Convert explicitly.
+- Each wallet change runs in a database transaction with a lock on the wallet row. The ledger has a unique `(walletId, idempotencyKey)` so a retried operation cannot credit or debit twice.
+- Transaction states: pending, processing, completed, failed, cancelled, refunded.
 
-## Database Migrations
+## Integrations
 
-This project uses TypeORM for database management with a dedicated migration system:
+| Integration | Used for | Status |
+|---|---|---|
+| Cashfree | Wallet top-ups, webhook | In use (sandbox or production by `CASHFREE_ENV`) |
+| Razorpay | Adapter and webhook | Implemented; top-ups currently always use Cashfree |
+| Firebase Cloud Messaging | Push notifications | Optional; enabled by config |
+| Plans API | Monthly mobile plan sync | Client written; sync job not running |
+| MNP lookup API | Operator detection for a number | In use when configured |
+| Demo recharge provider | Simulates recharges with a configurable success rate | The only provider |
 
-```bash
-# Generate a new migration after entity changes
-$ yarn build
-$ yarn migration:generate src/migrations/YourMigrationName
+## Known gaps
 
-# Run pending migrations
-$ yarn migration:run
+Verified in the code at the time of writing. Detail and file references are in `CLAUDE.md` under Known issues.
 
-# Revert last migration
-$ yarn migration:revert
-
-# Show migration status
-$ yarn migration:show
-```
-
-For detailed information about the database migration system, see [Database Migration Documentation](./docs/database-migrations.md).
-
-## Documentation
-
-- [Database Migrations](./docs/database-migrations.md) - Complete guide to database migration system
-- [Payment Gateway Configuration](./docs/payment-gateway-configuration.md) - Payment providers setup and integration
-- [Notification System](./docs/notifications.md) - Notification queue and delivery system
-- [Firebase Configuration](./docs/firebase-configuration.md) - Firebase setup and configuration
-- [Upload Service](./docs/upload-service.md) - File upload and management
-- [Recharge Plans](./docs/recharge-plans.md) - Recharge plans and operator management
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+- **Scheduled jobs do not run.** The pending-order poller, stale-order expiry and monthly plan sync are written but the scheduler module is not enabled. A recharge stuck in `PENDING` is never polled, and its held funds stay held.
+- **Recharge results are not notified.** Push notifications are queued from auth and payments only, and they are queued straight onto the BullMQ queue after the database commit, so a crash in between loses the message.
+- **No real recharge provider.** Only the demo provider exists, so recharges are simulated.
+- **Webhook duplicate protection** relies on a Redis key, and only for Cashfree. The database is not the dedupe authority.
+- **No rate limiting** is applied to OTP, login or payment endpoints.
+- **The OTP is returned by `POST /auth/request-otp`** and no SMS is sent, so anyone can log in as any phone number in production.
+- **Public by accident:** banners (including create, update, delete), app services (including bulk create) and search (including add item) need no login. `GET /service-orders/admin/provider-stats` is open to any logged-in user.
+- **The recharge amount is taken from the client** rather than from the selected plan.
+- **No refund API or reconciliation job** exists. Automated tests are unit tests only; nothing tests money flows against a real database.

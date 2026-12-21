@@ -13,17 +13,19 @@ import {
 } from '@nestjs/common';
 import { ErrorCodes } from '@shared/constants';
 import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
+import { SkipSerialization } from '@shared/decorators/skip-serialization.decorator';
 import { PaginationRequestDto } from '@shared/dtos/pagination-request.dto';
 import { PaymentGateway } from '@shared/enums/payment.enum';
 import { Currency } from '@shared/enums/wallet.enum';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { AuthGuard } from '@shared/guards/auth.guard';
+import { RateLimit, RateLimitGuard } from '@shared/guards/rate-limit.guard';
 import { generateUUid } from '@shared/helpers/utils';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
-import { InitiateTopupResponseDto } from '../dtos/wallet.dto';
+import { InitiateTopupDto, InitiateTopupResponseDto } from '../dtos/wallet.dto';
 
 @Controller('wallet')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RateLimitGuard)
 @IsAuthenticated(true)
 export class WalletController {
   constructor(
@@ -33,6 +35,7 @@ export class WalletController {
   ) {}
 
   @Get('balance')
+  @SkipSerialization() // getWalletBalance returns a field-by-field literal, no entity
   async getWalletBalance(@Req() req: AuthenticatedRequest) {
     return this.walletService.getWalletBalance(req.user.id);
   }
@@ -57,9 +60,11 @@ export class WalletController {
   }
 
   @Post('topup-initiate')
+  // Each call creates a gateway order; keyed per user by the guard.
+  @RateLimit({ ttl: 300, limit: 10, message: 'Too many top-up attempts, please wait' })
   async initiateTopup(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { amount: number },
+    @Body() body: InitiateTopupDto,
   ): Promise<InitiateTopupResponseDto> {
     const { id: userId, phone } = req.user;
     const amount = Number(body.amount);

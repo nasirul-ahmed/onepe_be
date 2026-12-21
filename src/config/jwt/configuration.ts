@@ -4,10 +4,12 @@ import * as env from 'env-var';
 
 export const getJWTConfigFromEnv = (): IJWTConfigOptions => {
   return {
-    secret: env.get('JWT_SECRET').required().default('p3r6ectioni5t').asString(),
-    refreshSecret: env.get('JWT_REFRESH_SECRET').required().default('jsjkahdiuahdj').asString(),
-    validity: env.get('JWT_VALIDITY').required().default('60m').asString(),
-    refreshValidity: env.get('JWT_VALIDITY').required().default('7d').asString(),
+    // No defaults for the signing secrets: a missing or empty value must stop the process at boot
+    // rather than silently sign every token with a value that is committed to the repository.
+    secret: env.get('JWT_SECRET').required().asString(),
+    refreshSecret: env.get('JWT_REFRESH_SECRET').required().asString(),
+    validity: env.get('JWT_VALIDITY').default('60m').asString(),
+    refreshValidity: env.get('JWT_REFRESH_VALIDITY').default('7d').asString(),
     disableDupCheck: env.get('DISABLE_DUPLICATE_JWT_CHECK').asBool(),
   };
 };

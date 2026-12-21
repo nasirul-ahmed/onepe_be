@@ -4,7 +4,11 @@ import { ServiceOrderService } from '@modules/service-order/service-order.servic
 import { MonitoringService } from '@monitoring';
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { ErrorCodes } from '@shared/constants/error-codes';
+import { ErrorMessages } from '@shared/constants/error-messages';
 import { SERVICE_ORDER_PROCESS_EVENT } from '@shared/constants/events';
+import { NotValidClientError } from '@shared/errors/client/not-valid.error';
+import { rupeesToPaise } from '@shared/helpers/money';
 import { MobileRechargeMetadata } from '@shared/interfaces/ServicesMetadata';
 import { randomUUID } from 'crypto';
 import { PlansService } from '../../mobile-plans/plans.service';
@@ -23,45 +27,52 @@ export class MobileRechargeService {
   ) {}
 
   async initiate(dto: InitiateRechargeDto, userId: string): Promise<{ orderId: string }> {
-    // Validate plan if provided, ensure amount matches
-    // if (dto.planId) {
-    //   const plan = await this.plansService.findOne(dto.planId);
-    //   if (!plan) {
-    //     throw new NotValidServerError({
-    //       context: this,
-    //       code: ErrorCodes.PLAN_NOT_FOUND,
-    //       message: ErrorMessages[ErrorCodes.PLAN_NOT_FOUND],
-    //     });
-    //   }
+    // The charged amount comes from the plan row, never from the request. The plan must also belong to
+    // the operator/circle the caller claims, otherwise a ₹19 plan id could be paired with any operator.
+    const plan = await this.plansService.getPlanById(dto.planId);
 
-    //   if (Number(plan.amount) !== Number(dto.amount) || Number(dto.amount) < 0) {
-    //     throw new NotValidClientError({
-    //       context: this,
-    //       code: ErrorCodes.INVALID_AMOUNT,
-    //       message: ErrorMessages[ErrorCodes.INVALID_AMOUNT],
-    //     });
-    //   }
-    // }
+    if (plan.operatorId !== dto.operatorId || (dto.circleId && plan.circleId !== dto.circleId)) {
+      throw new NotValidClientError({
+        context: MobileRechargeService.name,
+        code: ErrorCodes.PLAN_NOT_FOUND,
+        message: ErrorMessages[ErrorCodes.PLAN_NOT_FOUND],
+      });
+    }
+
+    // `mobile_plans.amount` is decimal(10,2) rupees; the wallet works in integer paise. One explicit
+    // conversion here is the only place the two units meet.
+    const amountInRupees = Number(plan.amount);
+    const amountInPaise = rupeesToPaise(plan.amount);
+
+    if (!(amountInPaise > 0)) {
+      throw new NotValidClientError({
+        context: MobileRechargeService.name,
+        code: ErrorCodes.INVALID_AMOUNT,
+        message: ErrorMessages[ErrorCodes.INVALID_AMOUNT],
+      });
+    }
 
     // Reserve wallet balance — throws if insufficient
     const orderId = `SO_${randomUUID()}`;
     const metadata: MobileRechargeMetadata = {
       phoneNumber: dto.mobileNumber,
       operatorId: dto.operatorId,
-      circleId: dto.circleId,
+      circleId: dto.circleId ?? plan.circleId,
       planId: dto.planId,
     };
 
     const reservedBalace = await this.walletService.reserveBalance({
       userId,
-      amount: dto.amount,
+      amount: amountInPaise,
       transactionId: orderId,
       idempotencyKey: orderId,
       description: `Mobile recharge for ${dto.mobileNumber}`,
       metadata: { serviceType: ServiceType.MOBILE_RECHARGE, ...metadata },
     });
 
-    this.monitor.info(`[Balance Reserved] for order: ${orderId} with amount ${dto.amount}`, { data: reservedBalace });
+    this.monitor.info(`[Balance Reserved] for order: ${orderId} with amount ${amountInPaise} paise`, {
+      data: reservedBalace,
+    });
 
     await this.orderRepo.create({
       id: orderId,
@@ -70,7 +81,7 @@ export class MobileRechargeService {
       serviceType: ServiceType.MOBILE_RECHARGE,
       status: ServiceOrderStatus.INITIATED,
       targetIdentifier: dto.mobileNumber,
-      amount: dto.amount, // TODO: this should plan amount as user will send the planID
+      amount: amountInRupees, // decimal(10,2) rupees — see the conversion above
       metadata,
     });
 

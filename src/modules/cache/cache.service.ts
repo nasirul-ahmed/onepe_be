@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { CatchAll } from '@shared/decorators/catch.decorator';
 import { InjectRedis, Redis, RedisDatabase } from '@onepe/redis';
+import { CatchAll } from '@shared/decorators/catch.decorator';
 import { MonitoringService } from '../monitoring';
 import { IAddToSetCacheInput } from './interfaces/add-to-set.interface';
 import { IPushToListCacheInput } from './interfaces/push-to-list-cache-input.interface';
@@ -203,24 +203,22 @@ export class CacheService {
     }
   }
 
+  // SCAN returns keys in pages: keep following the cursor until Redis returns '0', otherwise
+  // pattern deletes (e.g. "log out all devices") silently miss keys outside the first page.
+  // SCAN does not apply ioredis' keyPrefix, so it is added to the pattern and stripped from results
+  // (the caller's get/unlink re-applies it).
   private async *scanByPattern(pattern: string, count = 1000): AsyncGenerator<string[]> {
+    const keyPrefix = this.redis.options.keyPrefix ?? '';
     let cursor = '0';
 
-    const reply = await this.redis.scan(
-      cursor,
-      'MATCH',
-      `${this.redis.options.keyPrefix ?? ''}${pattern}`,
-      'COUNT',
-      count,
-    );
-    [cursor] = reply;
+    do {
+      const [nextCursor, keys] = await this.redis.scan(cursor, 'MATCH', `${keyPrefix}${pattern}`, 'COUNT', count);
+      cursor = nextCursor;
 
-    if (reply[1]?.length > 0) {
-      const fixedKeys = !this.redis.options.keyPrefix
-        ? reply[1]
-        : reply[1].map((e) => e.replace(this.redis.options.keyPrefix, ''));
-      yield fixedKeys;
-    }
+      if (keys?.length > 0) {
+        yield keyPrefix ? keys.map((key) => key.slice(keyPrefix.length)) : keys;
+      }
+    } while (cursor !== '0');
   }
 
   public async getKeysByPattern(pattern: string) {

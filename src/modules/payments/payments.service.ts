@@ -1,4 +1,4 @@
-import { CacheService } from '@modules/cache/cache.service';
+import { PaymentWebhookEvent } from '@modules/database/entities/payment-webhook-event.entity';
 import { Transaction } from '@modules/database/entities/transaction.entity';
 import { User } from '@modules/database/entities/user.entity';
 import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
@@ -33,21 +33,18 @@ export class PaymentsService {
     private readonly dataSource: DataSource,
     private readonly walletService: WalletService,
     private readonly monitoring: MonitoringService,
-    private readonly cacheService: CacheService,
     private readonly redlock: RedlockClient,
     private readonly providerFactory: PaymentProviderFactory,
     @InjectQueue(NOTIFICATION_QUEUE) private readonly notificationQueue: Queue,
     @InjectRepository(WalletTopups) private readonly walletTopupRepository: Repository<WalletTopups>,
-  ) {
-    // console.log(this.dataSource.entityMetadatas.map((e) => e.name));
-  }
+    @InjectRepository(PaymentWebhookEvent) private readonly webhookEventRepository: Repository<PaymentWebhookEvent>,
+  ) {}
 
   private isTerminalStatus(status: PaymentStatus): boolean {
     return status === PaymentStatus.SUCCESS || status === PaymentStatus.FAILED || status === PaymentStatus.REFUNDED;
   }
 
   async createOrder(createPaymentDto: CreatePayment): Promise<CreateOrderResponse> {
-    console.log(createPaymentDto);
     const provider = this.providerFactory.get(createPaymentDto.gateway);
 
     const result = await provider.createOrder(createPaymentDto);
@@ -114,34 +111,95 @@ export class PaymentsService {
       });
     }
 
-    // Redis level idempotency only (it now work only for cashfree, TODO: later we check for razorpay too)
-    if (idempotencyKey) {
-      const redisKey = `webhook:processed:${gateway}:${idempotencyKey}`;
-      const alreadyProcessed = await this.cacheService.getCache(redisKey);
-
-      if (alreadyProcessed) {
-        this.monitoring.info('Duplicate webhook ignored via idempotency key', {
-          context: 'PaymentsService.handleWebhook',
-          data: { gateway, idempotencyKey },
-        });
-        return;
-      }
-    }
-
     const result = provider.processWebhook(payload);
+
+    // Postgres is the dedupe authority for every gateway. The Redis key this replaced only covered
+    // Cashfree (it needed the provider to send an idempotency header) and could not survive a flush.
+    const eventId = idempotencyKey?.trim() || this.deriveEventId(result);
+
+    const claim = await this.claimWebhookEvent(gateway, eventId, result);
+
+    if (!claim.claimed) {
+      this.monitoring.info('Duplicate webhook ignored — event already processed', {
+        context: 'PaymentsService.handleWebhook',
+        data: { gateway, eventId, gatewayOrderId: result.gatewayOrderId },
+      });
+      return;
+    }
 
     // acquire lock
     const lockKey = `lock:webhook:${result.gatewayOrderId}`;
     const lock = await this.redlock.lock([lockKey], 10_000);
 
     try {
-      await this.processWebhook(result, gateway, idempotencyKey);
+      await this.processWebhook(result, gateway, eventId);
+
+      await this.webhookEventRepository.update({ id: claim.id }, { processedAt: new Date() });
     } finally {
       await this.redlock.unlock(lock);
     }
   }
 
-  private async processWebhook(result: WebhookResult, gateway: PaymentGateway, idempotencyKey?: string) {
+  /**
+   * Fallback event id for gateways that do not send one. Deterministic, so a redelivery of the same
+   * event collides on the unique index instead of producing a second credit.
+   */
+  private deriveEventId(result: WebhookResult): string {
+    return [result.gatewayOrderId, result.gatewayPaymentId, result.status].filter(Boolean).join(':');
+  }
+
+  /**
+   * Inserts the event row and reports whether this caller owns the processing.
+   *
+   * `ON CONFLICT DO NOTHING` makes the claim atomic across instances. A conflicting row that was never
+   * stamped `processedAt` means an earlier attempt died mid-flight, so the retry is allowed through —
+   * the downstream work is idempotent (terminal-status check plus the `load:{topupId}` wallet key),
+   * whereas treating "row exists" as "already credited" would lose the credit permanently.
+   */
+  private async claimWebhookEvent(
+    gateway: PaymentGateway,
+    eventId: string,
+    result: WebhookResult,
+  ): Promise<{ claimed: boolean; id?: string }> {
+    const inserted = await this.webhookEventRepository
+      .createQueryBuilder()
+      .insert()
+      .into(PaymentWebhookEvent)
+      .values({
+        gateway,
+        eventId,
+        gatewayOrderId: result.gatewayOrderId,
+        gatewayPaymentId: result.gatewayPaymentId,
+        status: result.status,
+      })
+      .orIgnore()
+      .returning(['id'])
+      .execute();
+
+    const insertedId: string | undefined = inserted.raw?.[0]?.id;
+
+    if (insertedId) {
+      return { claimed: true, id: insertedId };
+    }
+
+    const existing = await this.webhookEventRepository.findOne({
+      where: { gateway, eventId },
+      select: { id: true, processedAt: true },
+    });
+
+    if (existing && !existing.processedAt) {
+      this.monitoring.warn('Replaying webhook event that was never marked processed', {
+        context: 'PaymentsService.claimWebhookEvent',
+        data: { gateway, eventId },
+      });
+
+      return { claimed: true, id: existing.id };
+    }
+
+    return { claimed: false };
+  }
+
+  private async processWebhook(result: WebhookResult, gateway: PaymentGateway, eventId?: string) {
     const payment = await this.walletTopupRepository.findOne({
       where: { gatewayOrderId: result.gatewayOrderId },
     });
@@ -193,7 +251,7 @@ export class PaymentsService {
           description: isRefunded ? `Payment refunded via ${gateway}` : `Payment failed via ${gateway}`,
           reference: payment.id,
           provider: gateway,
-          idempotencyKey: idempotencyKey,
+          idempotencyKey: eventId,
           completedAt: new Date(),
         });
 
@@ -250,11 +308,6 @@ export class PaymentsService {
         em,
       );
     });
-
-    if (idempotencyKey) {
-      const redisKey = `webhook:processed:${gateway}:${idempotencyKey}`;
-      await this.cacheService.setCache({ key: redisKey, data: '1', expire: 72 * 60 * 60 });
-    }
 
     await this.notificationQueue.add('single-notification', {
       type: NotificationJobType.SINGLE,

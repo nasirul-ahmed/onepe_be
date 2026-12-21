@@ -1,11 +1,14 @@
+import { InvitationsService } from '@modules/invitations/services/invitations.service';
 import { Body, Controller, Get, Param, Post, Query, Request, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
-import { InvitationsService } from './services/invitations.service';
+import { SendInvitationDto } from '../dtos/invitation.dto';
 
-// NOTE: InvitationsModule is intentionally not imported in AppModule (parked pending referral redesign).
+// PARKED: not registered anywhere. InvitationsModule is not imported by AppModule (referral redesign pending,
+// CLAUDE.md Known issue #7). To wire it: import InvitationsModule (it exports InvitationsService) and add this
+// controller to AppModule.controllers, like every other controller.
 @ApiTags('Referrals')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
@@ -23,7 +26,7 @@ export class InvitationsController {
 
   @Post('invite')
   @ApiOperation({ summary: 'Send invitation to email or phone' })
-  async sendInvitation(@Request() req: AuthenticatedRequest, @Body() body: { email?: string; phone?: string }) {
+  async sendInvitation(@Request() req: AuthenticatedRequest, @Body() body: SendInvitationDto) {
     return this.invitationsService.sendInvitation(req.user.id, body.email, body.phone);
   }
 

@@ -9,6 +9,7 @@ export const NOTIFICATION_QUEUE_CONFIG: RegisterQueueAsyncOptions = {
   inject: [RedisClientConfigService],
   useFactory: (config: RedisClientConfigService) => ({
     connection: config.redis,
+    prefix: `${(config as any).keyPrefix || "bullmq"}:`,
     defaultJobOptions: {
       removeOnComplete: 50,
       removeOnFail: 100,
