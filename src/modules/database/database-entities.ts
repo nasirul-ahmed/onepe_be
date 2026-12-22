@@ -1,0 +1,40 @@
+import { AppService } from './entities/app-service';
+import { Banner } from './entities/banner.entity';
+import { MobilePlan } from './entities/mobile-plan.entity';
+import { Notification } from './entities/notification.entity';
+import { OperatorCircle } from './entities/operator-circle.entity';
+import { OTP } from './entities/otp.entity';
+import { PaymentWebhookEvent } from './entities/payment-webhook-event.entity';
+import { SearchItem } from './entities/search-item.entity';
+import { ServiceOrder } from './entities/service-order.entity';
+import { Transaction } from './entities/transaction.entity';
+import { UserDevice } from './entities/user-devices.entity';
+import { UserPreference } from './entities/user-preferences.entity';
+import { User } from './entities/user.entity';
+import { WalletLedger } from './entities/wallet-ledger.entity';
+import { WalletTopups } from './entities/wallet-topups.entity';
+import { Wallet } from './entities/wallet.entity';
+
+/**
+ * The one list of entities the app maps. Used by the runtime connection (database.module.ts) and the
+ * TypeORM CLI (data-source.ts), so `migration:generate` diffs exactly what the app uses.
+ * A new entity goes here AND gets a migration.
+ */
+export const DATABASE_ENTITIES = [
+  User,
+  OTP,
+  Wallet,
+  WalletLedger,
+  Transaction,
+  UserDevice,
+  Notification,
+  WalletTopups,
+  Banner,
+  SearchItem,
+  AppService,
+  UserPreference,
+  ServiceOrder,
+  MobilePlan,
+  OperatorCircle,
+  PaymentWebhookEvent,
+];

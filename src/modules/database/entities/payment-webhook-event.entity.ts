@@ -12,7 +12,7 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Unique
  */
 @Entity('payment_webhook_events')
 @Unique('UQ_payment_webhook_events_gateway_event', ['gateway', 'eventId'])
-@Index(['gatewayOrderId'])
+@Index('IDX_payment_webhook_events_order', ['gatewayOrderId']) // name matches migration 1766000000000
 export class PaymentWebhookEvent {
   @PrimaryGeneratedColumn('uuid')
   id: string;

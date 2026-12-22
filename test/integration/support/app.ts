@@ -1,0 +1,34 @@
+import { PlatformBootstrap } from '@bootstrap/bootstrap';
+import fastifyCookie from '@fastify/cookie';
+import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { createValidationPipe } from '@shared/pipes/validation.pipe';
+import { AppModule } from '../../../src/app.module';
+
+/**
+ * Boots the real AppModule on Fastify, configured like `src/main.ts` + `PlatformBootstrap.run`:
+ * rawBody, the same JSON/urlencoded body parsers, the cookie plugin and the global validation pipe.
+ * It does not listen on a port; send requests with `app.inject(...)`.
+ *
+ * Everything else is real: Postgres (onepe_test), Redis (test DB), BullMQ worker, crons, guards.
+ */
+export async function createTestApp(): Promise<NestFastifyApplication> {
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+
+  const app = moduleRef.createNestApplication<NestFastifyApplication>(
+    new FastifyAdapter({ bodyLimit: 1_048_576, logger: false }),
+    { rawBody: true, logger: ['error'] },
+  );
+
+  // Reuse the production parser registration instead of copying it (it is private only at compile time).
+  (new PlatformBootstrap() as unknown as { registerBodyParsers(a: NestFastifyApplication): void }).registerBodyParsers(
+    app,
+  );
+  await app.register(fastifyCookie);
+  app.useGlobalPipes(createValidationPipe());
+
+  await app.init();
+  await app.getHttpAdapter().getInstance().ready();
+
+  return app;
+}

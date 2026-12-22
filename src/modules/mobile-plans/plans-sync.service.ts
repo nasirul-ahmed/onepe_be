@@ -89,14 +89,14 @@ export class PlansSyncService {
           'validity',
           'validityInDays',
           'data',
-          'talktime',
           'planName',
           'description',
           'isPopular',
           'benefits',
           'syncedAt',
         ],
-        ['id'],
+        // Conflict on the provider's id, never on our UUID primary key (see MobilePlan.providerPlanId).
+        ['operatorId', 'circleId', 'providerPlanId'],
         { skipUpdateIfNoValuesChanged: true },
       )
       .execute();
@@ -127,7 +127,7 @@ export class PlansSyncService {
 
   private normalizePlan(raw: any, combo: { operatorId: string; circleId: string }): Partial<MobilePlan> {
     const mapped = {
-      id: String(raw.id),
+      providerPlanId: String(raw.id),
       operatorId: combo.operatorId,
       circleId: combo.circleId,
       planName: raw.planName,

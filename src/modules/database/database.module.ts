@@ -4,23 +4,8 @@ import { Global, Module } from '@nestjs/common';
 // import { MongooseModule } from '@nestjs/mongoose';
 import { CacheModule } from '@modules/cache/cache.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DATABASE_ENTITIES } from './database-entities';
 import { DatabaseService } from './database.service';
-import { AppService } from './entities/app-service';
-import { Banner } from './entities/banner.entity';
-import { MobilePlan } from './entities/mobile-plan.entity';
-import { Notification } from './entities/notification.entity';
-import { OperatorCircle } from './entities/operator-circle.entity';
-import { OTP } from './entities/otp.entity';
-import { PaymentWebhookEvent } from './entities/payment-webhook-event.entity';
-import { SearchItem } from './entities/search-item.entity';
-import { ServiceOrder } from './entities/service-order.entity';
-import { Transaction } from './entities/transaction.entity';
-import { UserDevice } from './entities/user-devices.entity';
-import { UserPreference } from './entities/user-preferences.entity';
-import { User } from './entities/user.entity';
-import { WalletLedger } from './entities/wallet-ledger.entity';
-import { WalletTopups } from './entities/wallet-topups.entity';
-import { Wallet } from './entities/wallet.entity';
 
 @Global()
 @Module({
@@ -44,24 +29,7 @@ import { Wallet } from './entities/wallet.entity';
         return {
           ...config.postgres,
           type: 'postgres' as const,
-          entities: [
-            User,
-            OTP,
-            Wallet,
-            WalletLedger,
-            Transaction,
-            UserDevice,
-            Notification,
-            WalletTopups,
-            Banner,
-            SearchItem,
-            AppService,
-            UserPreference,
-            ServiceOrder,
-            MobilePlan,
-            OperatorCircle,
-            PaymentWebhookEvent,
-          ],
+          entities: DATABASE_ENTITIES,
           migrationsRun: config.postgres.migrationsRun,
           migrationsTableName: config.postgres.migrationsTableName,
           migrations: [__dirname + '/migrations/*.{ts,js}'],

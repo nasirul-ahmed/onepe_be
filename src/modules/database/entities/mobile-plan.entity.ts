@@ -9,7 +9,10 @@ export enum PlanType {
 @Entity('mobile_plans')
 @Index(['operatorId', 'circleId']) // primary query pattern
 @Index(['operatorId', 'circleId', 'planType'])
+// Upsert key for plan sync. NULLs are distinct in Postgres, so seeded/manual plans (no provider id) never collide.
+@Index('UQ_mobile_plans_operator_circle_provider_plan', ['operatorId', 'circleId', 'providerPlanId'], { unique: true })
 export class MobilePlan {
+  // Our id, referenced by recharge orders (InitiateRechargeDto.planId is a UUID). Never the provider's id.
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -18,6 +21,10 @@ export class MobilePlan {
 
   @Column()
   circleId: string;
+
+  /** The plans provider's own plan id, set by plan sync. Null for seeded plans. */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  providerPlanId: string | null;
 
   @Column({ nullable: true })
   planName: string;

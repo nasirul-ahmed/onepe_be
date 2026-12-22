@@ -1,0 +1,89 @@
+/**
+ * The complete environment for integration tests.
+ *
+ * Every variable the app reads is set here explicitly, so nothing leaks in from a developer's `.env`.
+ * @nestjs/config and dotenv never override a variable that is already present in `process.env`,
+ * including an empty string. Connection targets can be overridden with TEST_* variables, for CI.
+ */
+export const TEST_DB_NAME = process.env.TEST_POSTGRES_DB ?? 'onepe_test';
+export const TEST_REDIS_DB = process.env.TEST_REDIS_DB ?? '15';
+
+export const TEST_ENV: Record<string, string> = {
+  NODE_ENV: 'test',
+  PORT: '3999', // the app is never bound to a port in tests; requests go through Fastify inject
+  FE_BASE_URL: 'http://localhost:3001',
+
+  POSTGRES_HOST: process.env.TEST_POSTGRES_HOST ?? 'localhost',
+  POSTGRES_PORT: process.env.TEST_POSTGRES_PORT ?? '5432',
+  POSTGRES_USER: process.env.TEST_POSTGRES_USER ?? 'postgres',
+  POSTGRES_PASSWORD: process.env.TEST_POSTGRES_PASSWORD ?? 'root',
+  POSTGRES_DB: TEST_DB_NAME,
+  POSTGRES_SSL: 'false',
+  POSTGRES_POOL_MAX: '10',
+  POSTGRES_POOL_MIN: '1',
+  POSTGRES_ACQUIRE_TIMEOUT: '10000',
+  POSTGRES_IDLE_TIMEOUT: '10000',
+
+  REDIS_HOST: process.env.TEST_REDIS_HOST ?? 'localhost',
+  REDIS_PORT: process.env.TEST_REDIS_PORT ?? '6379',
+  REDIS_USERNAME: '',
+  REDIS_PASSWORD: process.env.TEST_REDIS_PASSWORD ?? '',
+  REDIS_DB: TEST_REDIS_DB, // a separate logical DB: flushing it never touches dev data in DB 0
+  REDIS_KEY_PREFIX: 'onepe_test:',
+  REDIS_NAME_MASTER: '',
+
+  MONGODB_URI: 'mongodb://unused', // required by config, never connected
+
+  JWT_SECRET: 'integration-test-jwt-secret',
+  JWT_REFRESH_SECRET: 'integration-test-refresh-secret',
+  JWT_VALIDITY: '60m',
+  JWT_REFRESH_VALIDITY: '7d',
+  DISABLE_DUPLICATE_JWT_CHECK: 'false', // env-var's asBool() rejects an empty string
+  COOKIE_DOMAIN: '',
+
+  LOG_LEVEL_APP: 'error',
+  LOG_APP_MAX_DEPTH: '10',
+
+  // Tests must never reach a real payment provider.
+  // Razorpay cannot be left empty: RazorpayProvider builds the SDK client in its constructor and the SDK
+  // throws on an empty key_id, which aborts app boot. A dummy key makes no network call at construction.
+  // The top-up route hard-codes Cashfree, which stays disabled (empty keys). TODO(M5): build the client
+  // lazily / only when the gateway is enabled, then empty these.
+  RAZORPAY_KEY_ID: 'rzp_test_integration_dummy',
+  RAZORPAY_KEY_SECRET: 'integration_dummy_secret',
+  RAZORPAY_WEBHOOK_SECRET: 'integration_dummy_webhook_secret',
+  CASHFREE_ENV: 'SANDBOX',
+  CASHFREE_APP_ID: '',
+  CASHFREE_SECRET_KEY: '',
+  CASHFREE_WEBHOOK_SECRET: '',
+  CASHFREE_BASE_URL: '',
+
+  DEMO_SUCCESS_RATE: '100',
+  PLANS_API_URL: '',
+  PLANS_API_KEY: '',
+  MNP_LOOKUP_API_URL: '',
+  MNP_LOOKUP_API_KEY: '',
+
+  FIREBASE_ENABLED: 'false',
+  FIREBASE_SERVICE_ACCOUNT: '',
+};
+
+export function applyTestEnv(): void {
+  Object.assign(process.env, TEST_ENV);
+}
+
+/**
+ * The harness drops the whole `public` schema and flushes a Redis DB. Refuse to run unless both
+ * targets are unmistakably test-only.
+ */
+export function assertSafeTestTarget(): void {
+  const db = process.env.POSTGRES_DB ?? '';
+  const redisDb = process.env.REDIS_DB ?? '';
+
+  if (!db.endsWith('_test')) {
+    throw new Error(`Refusing to run integration tests: POSTGRES_DB "${db}" does not end with "_test".`);
+  }
+  if (redisDb === '' || redisDb === '0') {
+    throw new Error(`Refusing to run integration tests: REDIS_DB must be a dedicated non-zero DB (got "${redisDb}").`);
+  }
+}

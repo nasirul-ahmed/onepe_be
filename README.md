@@ -24,6 +24,19 @@ Setup and run steps are kept in one place so they don't drift:
 - **Environment variables:** copy [example.env](example.env) to `.env` and fill it in. Never commit the real `.env`.
 - **Conventions and engineering rules:** [CLAUDE.md](CLAUDE.md) and [.claude/rules/](.claude/rules/).
 - **Deeper docs:** [docs/notifications.md](docs/notifications.md), [docs/banners.md](docs/banners.md), [docs/database-migrations.md](docs/database-migrations.md).
+- **MVP status and plan:** [../docs/mvp-readiness-audit-2026-12-22.md](../docs/mvp-readiness-audit-2026-12-22.md), [../docs/mvp-todo-milestones.md](../docs/mvp-todo-milestones.md). The feature-status table below predates that audit; where they disagree, the audit is current.
+
+### Local setup (verified 2026-12-22)
+
+1. `corepack enable && yarn install`
+2. Infra: `docker compose up -d postgres redis`. The project database is **`onepe_dev` inside the `onpe_postgres` container** (postgres:15, user `postgres` / `root`).
+   **Port conflict to check first:** a native PostgreSQL install also listens on `5432`, and `localhost:5432` then reaches it instead of the container. On Windows, stop it and set it to manual start (run an elevated PowerShell: `Stop-Service postgresql-x64-<ver>; Set-Service postgresql-x64-<ver> -StartupType Manual`). Check with `docker exec onpe_postgres psql -U postgres -c "select version()"`, and compare it with what your client reports for `localhost:5432`.
+3. Database: `yarn migration:run` (run from the upper-case `R:\` path on Windows). On an empty database it builds the full schema and seeds operator circles plus 7 Jio / Madhya Pradesh demo plans (verified 2026-12-23, M2). Details and how to reset: [docs/m2-schema-and-seed.md](../docs/m2-schema-and-seed.md).
+4. Env: copy [example.env](example.env) to `.env`. Required to boot: `POSTGRES_*`, `REDIS_HOST`/`REDIS_PORT`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, and a non-empty `MONGODB_URI` (Mongo is unused but its config is still required). Set `NODE_ENV=development` explicitly: unset means `production`, which auto-runs migrations on boot.
+5. Run: `yarn start:dev`, then check `GET http://localhost:3000/health` → `{"status":"ok"}`.
+6. Dev login: OTP is `123456` (currently in every environment; see audit C1 / TODO M7).
+
+Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy to `.env.local`) and run `npm run dev`. It moves to port 3001 when the backend has 3000.
 
 ## Feature status
 

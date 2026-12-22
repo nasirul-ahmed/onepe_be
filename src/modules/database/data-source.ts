@@ -1,5 +1,6 @@
 import * as dotenv from 'dotenv';
 import { DataSource } from 'typeorm';
+import { DATABASE_ENTITIES } from './database-entities';
 
 dotenv.config();
 
@@ -13,7 +14,8 @@ const AppDataSource = new DataSource({
   ssl: process.env.POSTGRES_SSL === 'true',
   synchronize: false, // Always false for production
   logging: process.env.NODE_ENV === 'development' ? ['query', 'error'] : ['error'],
-  entities: [__dirname + '/../../**/*.entity{.ts,.js}'],
+  // Same list as the app; a glob here picked up unregistered entities and missed entities/app-service.ts.
+  entities: DATABASE_ENTITIES,
   migrations: [__dirname + '/migrations/*{.ts,.js}'],
   migrationsTableName: 'typeorm_migrations',
   migrationsRun: false, // Run manually for production safety

@@ -1,0 +1,24 @@
+{
+  "displayName": "integration",
+  "rootDir": "..",
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "testRegex": "test/integration/.*\\.int-spec\\.ts$",
+  "transform": {
+    "^.+\\.(t|j)s$": ["ts-jest", { "tsconfig": "<rootDir>/test/tsconfig.json" }]
+  },
+  "testEnvironment": "node",
+  "setupFiles": ["<rootDir>/test/integration/setup/apply-env.ts"],
+  "globalSetup": "<rootDir>/test/integration/setup/global-setup.ts",
+  "testTimeout": 60000,
+  "moduleNameMapper": {
+    "^@shared/(.*)$": "<rootDir>/src/shared/$1",
+    "^@logger$": "<rootDir>/src/modules/app-logger",
+    "^@monitoring$": "<rootDir>/src/modules/monitoring",
+    "^@modules/(.*)$": "<rootDir>/src/modules/$1",
+    "^@configuration/(.*)$": "<rootDir>/src/config/$1",
+    "^@onepe/redis$": "<rootDir>/src/redis",
+    "^@bootstrap/(.*)$": "<rootDir>/src/bootstrap/$1",
+    "^@core/(.*)$": "<rootDir>/src/core/$1",
+    "^@http-request$": "<rootDir>/src/http-request"
+  }
+}
