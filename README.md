@@ -150,9 +150,9 @@ A global guard (`AuthContextGuard`) reads the access token, checks the session s
 Request OTP (6 digits, valid 5 minutes for login) then verify. On success the API returns a short-lived access token and sets a refresh token cookie (7 days). Sessions live in Redis and can be revoked per session or for all of a user's devices.
 
 ### Wallet top-up
-1. Client calls `topup-initiate`; the server creates a gateway order and a top-up record.
+1. Client calls `topup-initiate`; the server writes a PENDING top-up record, then creates the gateway order.
 2. The user pays at the gateway.
-3. The gateway calls the webhook. The server verifies it, locks on the gateway order id, checks the top-up is not already final, and credits the wallet. The client's own report of success is never trusted.
+3. The gateway calls the webhook. The server verifies the signature (401 if bad), records the event in Postgres so a redelivery is not processed twice, and applies the settlement rules: credit once when the paid amount matches (a success after an earlier failed attempt is credited too), and never move a credited top-up. Amount mismatches, refunds after a credit and similar cases are flagged in `wallet_topups."reviewReason"` for a person instead of being changed automatically. The client's own report of success is never trusted. Rules and how to test them: [docs/m10-webhook-hardening.md](../docs/m10-webhook-hardening.md).
 
 ### Mobile recharge
 1. `initiate` reserves the amount in the wallet (a hold, keyed by the order id) and creates a service order.
@@ -203,9 +203,8 @@ Verified in the code at the time of writing. Detail and file references are in `
 - **Scheduled jobs do not run.** The pending-order poller, stale-order expiry and monthly plan sync are written but the scheduler module is not enabled. A recharge stuck in `PENDING` is never polled, and its held funds stay held.
 - **Recharge results are not notified.** Push notifications are queued from auth and payments only, and they are queued straight onto the BullMQ queue after the database commit, so a crash in between loses the message.
 - **No real recharge provider.** Only the demo provider exists, so recharges are simulated.
-- **Webhook duplicate protection** relies on a Redis key, and only for Cashfree. The database is not the dedupe authority.
 - **No rate limiting** is applied to OTP, login or payment endpoints.
 - **The OTP is returned by `POST /auth/request-otp`** and no SMS is sent, so anyone can log in as any phone number in production.
 - **Public by accident:** banners (including create, update, delete), app services (including bulk create) and search (including add item) need no login. `GET /service-orders/admin/provider-stats` is open to any logged-in user.
 - **The recharge amount is taken from the client** rather than from the selected plan.
-- **No refund API or reconciliation job** exists. Automated tests are unit tests only; nothing tests money flows against a real database.
+- **No refund API or reconciliation job** exists. A gateway refund after a wallet credit is flagged, not reversed.

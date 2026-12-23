@@ -48,7 +48,7 @@ export class RazorpayProvider extends BasePaymentProvider {
 
       this.monitoringService.info('Razorpay payment order created', {
         context: RazorpayProvider.name,
-        data: { orderId: order.id, transactionId: createPaymentDto.transactionId, order },
+        data: { orderId: order.id, transactionId: createPaymentDto.transactionId, amount: order.amount },
       });
 
       const returnData = {
@@ -75,13 +75,49 @@ export class RazorpayProvider extends BasePaymentProvider {
     return this.safeCompare(expected, signature);
   }
 
-  processWebhook(payload: any): WebhookResult {
-    const payment = payload.payload.payment.entity;
+  processWebhook(payload: any): WebhookResult | null {
+    const event: string = payload?.event ?? '';
+    const payment = payload?.payload?.payment?.entity;
+
+    // refund.* bodies carry the refund and the payment; only the payment has order_id. A partial refund leaves the
+    // payment `captured`, so the event name, not the payment status, says it is a refund.
+    if (!payment) return null; // order.*, settlement.*, ...: nothing for a top-up to settle
+
+    if (!payment.order_id) {
+      // A payment not made against one of our orders (e.g. a payment link): acknowledged, never retried forever.
+      this.monitoringService.warn('Razorpay webhook for a payment without an order — ignored', {
+        context: 'RazorpayProvider.processWebhook',
+        data: { event, paymentId: payment.id },
+      });
+      return null;
+    }
+
+    if (event.startsWith('refund.')) {
+      const refund = payload.payload.refund.entity;
+      return {
+        gatewayPaymentId: payment.id,
+        gatewayOrderId: payment.order_id,
+        amount: Number(refund.amount), // paise refunded
+        // Only a processed refund has left us. created / speed_changed are not final, and failed means it never will.
+        status: event === 'refund.processed' ? PaymentStatus.REFUNDED : PaymentStatus.PENDING,
+      };
+    }
+
     return {
       gatewayPaymentId: payment.id,
       gatewayOrderId: payment.order_id,
       amount: Number(payment.amount), // Razorpay reports paise
-      status: payment.status === 'captured' ? PaymentStatus.SUCCESS : PaymentStatus.FAILED,
+      status: RazorpayProvider.toStatus(payment.status),
     };
+  }
+
+  /**
+   * Only `captured` (money taken) and `failed` are outcomes. `authorized` is not: the payment can still be
+   * captured or auto-refunded, so it, and anything unknown, means "no change yet" rather than a final FAILED.
+   */
+  private static toStatus(status: string): PaymentStatus {
+    if (status === 'captured') return PaymentStatus.SUCCESS;
+    if (status === 'failed') return PaymentStatus.FAILED;
+    return PaymentStatus.PENDING;
   }
 }

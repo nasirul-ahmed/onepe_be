@@ -116,7 +116,7 @@ describe('Demo payment gateway', () => {
     expect(await ledgerFor(app, wallet.id)).toHaveLength(1);
   });
 
-  it('failed marks the top-up FAILED, records a FAILED transaction and credits nothing; a later success cannot revive it', async () => {
+  it('failed marks the top-up FAILED, records a FAILED transaction and credits nothing; a later success is still credited once (M10)', async () => {
     const { userId, accessToken, order } = await startTopup(500);
 
     const res = await complete(accessToken, order.gatewayOrderId, { outcome: 'failed' });
@@ -128,9 +128,12 @@ describe('Demo payment gateway', () => {
     const [txn] = await transactionsFor(app, userId);
     expect(txn).toMatchObject({ status: TransactionStatus.FAILED, amount: 50_000 });
 
+    // A late success means the money was taken, so it is credited; the failed attempt keeps its own reference.
     await complete(accessToken, order.gatewayOrderId, { outcome: 'success' });
-    expect((await readWallet(app, userId)).balance).toBe(0);
-    expect((await topup(userId)).status).toBe(PaymentStatus.FAILED);
+    const after = await readWallet(app, userId);
+    expect(after.balance).toBe(50_000);
+    expect(await ledgerFor(app, after.id)).toHaveLength(1);
+    expect((await topup(userId)).status).toBe(PaymentStatus.SUCCESS);
   });
 
   it('pending leaves the top-up PENDING with no credit; a later success credits once', async () => {
@@ -153,7 +156,7 @@ describe('Demo payment gateway', () => {
     const res = await complete(accessToken, order.gatewayOrderId, { outcome: 'success', tamperSignature: true });
 
     const [code] = res.json().deliveries;
-    expect(code).toBeGreaterThanOrEqual(400);
+    expect(code).toBe(401);
     expect(res.json().topupStatus).toBe(PaymentStatus.PENDING);
     expect((await readWallet(app, userId)).balance).toBe(0);
     expect(await webhookEvents(order.gatewayOrderId)).toBe(0);

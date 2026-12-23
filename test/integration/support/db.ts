@@ -28,7 +28,17 @@ export async function truncateAllTables(app: INestApplication): Promise<void> {
     [REFERENCE_TABLES],
   );
   if (rows.length === 0) return;
-  await ds.query(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`);
+  const sql = `TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`;
+  // The notification worker can still be inserting rows from the previous test's queued jobs; Postgres then picks the
+  // TRUNCATE as the deadlock victim (40P01). Retrying is safe: TRUNCATE is all-or-nothing.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await ds.query(sql);
+      return;
+    } catch (error) {
+      if ((error as { code?: string }).code !== '40P01' || attempt === 3) throw error;
+    }
+  }
 }
 
 /**

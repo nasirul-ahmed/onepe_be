@@ -69,9 +69,11 @@ export class DemoProvider extends BaseServiceProvider implements IServiceProvide
     const key = this.cacheKey(req.providerReferenceId);
     const stored = await this.cacheService.getCache<ProviderResponse>(key);
     if (!stored) {
+      // "Not found" is not "failed": the request may have reached the provider anyway. Unknown keeps the hold;
+      // the poller retries and then parks the order for a person (the contract on IServiceProvider.checkStatus).
       return {
-        status: ProviderStatus.FAILED,
-        message: 'Transaction not found at provider',
+        status: ProviderStatus.PENDING,
+        message: 'Transaction not found at provider — outcome unknown',
         raw: {},
       };
     }

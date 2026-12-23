@@ -11,14 +11,20 @@ import { BasePaymentProvider } from './base.provider';
 /** Outcomes a demo webhook can carry. */
 export type DemoPaymentOutcome = 'success' | 'failed' | 'pending';
 
+/**
+ * Statuses a demo webhook body can carry. `refunded` is webhook-only (not offered by /demo/payments/:id/complete):
+ * it lets a hand-signed webhook exercise the refund rules the way a real gateway would.
+ */
+export type DemoWebhookStatus = DemoPaymentOutcome | 'refunded';
+
 /** Body of a demo webhook. Amounts are PAISE, like every other value in the wallet domain. */
 export interface DemoWebhookPayload {
-  event: `payment.${DemoPaymentOutcome}`;
+  event: `payment.${DemoWebhookStatus}`;
   data: {
     orderId: string;
     paymentId: string;
     amount: number;
-    status: DemoPaymentOutcome;
+    status: DemoWebhookStatus;
   };
 }
 
@@ -35,10 +41,11 @@ export const DEMO_WEBHOOK_HEADERS = {
 /** A demo webhook older or newer than this is rejected, like a replayed real one. */
 const TIMESTAMP_TOLERANCE_MS = 5 * 60 * 1000;
 
-const STATUS_BY_OUTCOME: Record<DemoPaymentOutcome, PaymentStatus> = {
+const STATUS_BY_OUTCOME: Record<DemoWebhookStatus, PaymentStatus> = {
   success: PaymentStatus.SUCCESS,
   failed: PaymentStatus.FAILED,
   pending: PaymentStatus.PENDING,
+  refunded: PaymentStatus.REFUNDED,
 };
 
 /**
@@ -105,7 +112,10 @@ export class DemoPaymentProvider extends BasePaymentProvider {
   processWebhook(payload: unknown): WebhookResult {
     const body = payload as Partial<DemoWebhookPayload> | undefined;
     const data = body?.data;
-    const status = data?.status ? STATUS_BY_OUTCOME[data.status] : undefined;
+    const status =
+      data?.status && Object.prototype.hasOwnProperty.call(STATUS_BY_OUTCOME, data.status)
+        ? STATUS_BY_OUTCOME[data.status]
+        : undefined;
 
     // Reject anything malformed outright. Mapping an unknown status to FAILED would turn a bad message into a
     // terminal money decision.

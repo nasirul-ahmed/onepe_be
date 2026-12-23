@@ -20,7 +20,7 @@ export abstract class BasePaymentProvider implements IPaymentProvider {
     timestamp?: string,
     eventId?: string,
   ): boolean;
-  abstract processWebhook(webhookData: unknown): WebhookResult;
+  abstract processWebhook(webhookData: unknown): WebhookResult | null;
 
   protected hmac(secret: string, data: Buffer<ArrayBufferLike> | string, digest: 'hex' | 'base64' = 'hex'): string {
     return crypto.createHmac('sha256', secret).update(data).digest(digest);

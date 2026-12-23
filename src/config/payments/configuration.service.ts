@@ -60,16 +60,6 @@ export class PaymentsConfigService {
     return providers;
   }
 
-  validateWebhookSecret(provider: 'razorpay' | 'cashfree', secret: string): boolean {
-    if (provider === 'razorpay') {
-      return this.razorpay?.webhookSecret === secret;
-    }
-    if (provider === 'cashfree') {
-      return this.cashfree?.webhookSecret === secret;
-    }
-    return false;
-  }
-
   getEnvironment(provider: 'razorpay' | 'cashfree'): string {
     if (provider === 'cashfree') {
       return this.cashfree?.env || 'SANDBOX';

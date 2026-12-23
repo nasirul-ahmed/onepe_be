@@ -46,5 +46,10 @@ export interface IPaymentProvider {
     timestamp?: string,
     eventId?: string,
   ): boolean;
-  processWebhook(payload: unknown): WebhookResult;
+  /**
+   * The outcome a signed webhook reports, or null for a validly signed event this service does not act on (e.g.
+   * Cashfree's charges webhook). Null is acknowledged, not rejected: a 4xx would make the gateway retry it forever and
+   * can get the endpoint disabled, which would also stop the credits. Throw only for a payload that is malformed.
+   */
+  processWebhook(payload: unknown): WebhookResult | null;
 }

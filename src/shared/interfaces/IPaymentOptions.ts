@@ -7,7 +7,6 @@ export interface IRazorpayConnectionOptions {
 export interface ICashfreeConnectionOptions {
   appId: string;
   secretKey: string;
-  webhookSecret: string;
   baseUrl: string;
 }
 

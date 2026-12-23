@@ -1,6 +1,5 @@
 import { PaymentWebhookEvent } from '@modules/database/entities/payment-webhook-event.entity';
 import { Transaction } from '@modules/database/entities/transaction.entity';
-import { User } from '@modules/database/entities/user.entity';
 import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
 import { Wallet } from '@modules/database/entities/wallet.entity';
 import { MonitoringService } from '@modules/monitoring';
@@ -15,12 +14,14 @@ import { NotificationJobType } from '@shared/enums/notification-queue.enum';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
+import { ClientError } from '@shared/errors/client/client.error';
+import { NotAuthenticatedClientError } from '@shared/errors/client/not-authenticated.error';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
-import { NotValidServerError } from '@shared/errors/server/not-valid.error';
+import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { formatPaise } from '@shared/helpers/money';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { Queue } from 'bullmq';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { PaymentProviderFactory } from './factories/payment-provider.factory';
 import { CreateOrderResult, CreatePayment, WebhookResult } from './interfaces/payment-provider.interface';
 
@@ -34,7 +35,10 @@ export interface CreateOrderResponse extends CreateOrderResult {
 export interface TopupStatusView {
   topupId: string;
   status: PaymentStatus;
-  /** True once the status can no longer change through a normal webhook (anything but pending). */
+  /**
+   * True once the checkout UI can stop polling (anything but pending). A FAILED top-up can still become SUCCESS if a
+   * later attempt on the same gateway order succeeds; the balance then updates on its own.
+   */
   isTerminal: boolean;
   /** PAISE. */
   amount: number;
@@ -45,7 +49,23 @@ export interface TopupStatusView {
   updatedAt: Date;
 }
 
+/** creditWallet errors no webhook retry can fix (codes, as the processor's needsReconciliation checks them). */
+const WALLET_NOT_CREDITABLE: number[] = [ErrorCodes.WALLET_NOT_FOUND, ErrorCodes.WALLET_NOT_ACTIVE];
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Which top-up statuses each webhook outcome may move from (docs/m10-webhook-hardening.md).
+ * FAILED → SUCCESS is allowed on purpose: Cashfree and Razorpay let the user retry inside the same order, so a failed
+ * attempt can be followed by a successful one, and that payment must be credited.
+ */
+const SETTLE_FROM = {
+  [PaymentStatus.SUCCESS]: [PaymentStatus.PENDING, PaymentStatus.FAILED],
+  [PaymentStatus.FAILED]: [PaymentStatus.PENDING],
+} as const;
+
+/** The informational transaction row for a failed or refunded attempt. Never the credit's reference (the top-up id). */
+const failedAttemptReference = (topupId: string) => `${topupId}:failed`;
 
 @Injectable()
 export class PaymentsService {
@@ -59,10 +79,6 @@ export class PaymentsService {
     @InjectRepository(WalletTopups) private readonly walletTopupRepository: Repository<WalletTopups>,
     @InjectRepository(PaymentWebhookEvent) private readonly webhookEventRepository: Repository<PaymentWebhookEvent>,
   ) {}
-
-  private isTerminalStatus(status: PaymentStatus): boolean {
-    return status === PaymentStatus.SUCCESS || status === PaymentStatus.FAILED || status === PaymentStatus.REFUNDED;
-  }
 
   /** Gateway for new top-ups (PAYMENTS_DEFAULT_GATEWAY). */
   defaultGateway(): PaymentGateway {
@@ -110,26 +126,54 @@ export class PaymentsService {
     };
   }
 
+  /**
+   * The PENDING row is written before the gateway order exists. The other way round, a failed insert after a
+   * successful create-order left a payable order that no webhook could ever credit. Users only pay after this
+   * returns, which is after gatewayOrderId is stored, so a webhook cannot arrive before the row can be matched.
+   */
   async createOrder(createPaymentDto: CreatePayment): Promise<CreateOrderResponse> {
     const provider = this.providerFactory.get(createPaymentDto.gateway);
-
-    const result = await provider.createOrder(createPaymentDto);
-
-    // Paise. Every adapter returns the amount it was given (CreatePayment.amount, paise).
-    const newAmount = Number(result.amount);
 
     const payment = await this.walletTopupRepository.save(
       this.walletTopupRepository.create({
         referenceId: createPaymentDto.referenceId,
         userId: createPaymentDto.userId,
         gateway: createPaymentDto.gateway,
-        amount: newAmount,
-        currency: result.currency,
-        gatewayOrderId: result.gatewayOrderId,
+        amount: createPaymentDto.amount, // paise: what we asked the gateway for, and the only amount we credit
+        currency: createPaymentDto.currency ?? 'INR',
         status: PaymentStatus.PENDING,
-        gatewayResponse: result.gatewayResponse,
       }),
     );
+
+    let result: CreateOrderResult;
+    try {
+      result = await provider.createOrder(createPaymentDto);
+    } catch (error) {
+      // No gateway order exists, so nothing can be paid against this row.
+      await this.walletTopupRepository.update(
+        { id: payment.id, status: PaymentStatus.PENDING },
+        {
+          status: PaymentStatus.FAILED,
+          gatewayResponse: { error: 'Gateway order creation failed' } as WalletTopups['gatewayResponse'],
+        },
+      );
+      throw error;
+    }
+
+    if (Number(result.amount) !== createPaymentDto.amount) {
+      this.monitoring.error('Gateway order amount differs from the requested amount', {
+        context: 'PaymentsService.createOrder',
+        data: { topupId: payment.id, requested: createPaymentDto.amount, gateway: result.amount },
+      });
+    }
+
+    // update(), not save(): only these columns, never a status a webhook may have set meanwhile.
+    await this.walletTopupRepository.update(payment.id, {
+      gatewayOrderId: result.gatewayOrderId,
+      currency: result.currency,
+      gatewayResponse: result.gatewayResponse as WalletTopups['gatewayResponse'], // free-form jsonb
+    });
+    payment.gatewayOrderId = result.gatewayOrderId;
 
     this.monitoring.info('Payment order created', {
       context: 'WalletLoadService.createOrder',
@@ -146,7 +190,7 @@ export class PaymentsService {
 
     const returnData: CreateOrderResponse = {
       ...result,
-      amount: newAmount,
+      amount: createPaymentDto.amount,
       topupId: payment.id,
       gateway: createPaymentDto.gateway,
       paymentSessionId: result.paymentSessionId,
@@ -171,14 +215,22 @@ export class PaymentsService {
         context: 'PaymentsService.handleWebhook',
         data: { gateway },
       });
-      throw new NotValidServerError({
+      // 401, not 500: nothing is broken on our side, and a retry with the same signature cannot succeed.
+      throw new NotAuthenticatedClientError({
         context: 'PaymentsService.handleWebhook',
-        code: ErrorCodes.INTERNAL_SERVER_ERROR,
+        code: ErrorCodes.WEBHOOK_SIGNATURE_INVALID,
         message: 'Invalid webhook signature',
       });
     }
 
-    const result = provider.processWebhook(payload);
+    const result = this.parseWebhook(provider, payload, gateway);
+    if (!result) {
+      this.monitoring.info('Signed webhook event not handled — acknowledged', {
+        context: 'PaymentsService.handleWebhook',
+        data: { gateway, eventId: idempotencyKey },
+      });
+      return;
+    }
 
     // Postgres is the dedupe authority for every gateway. The Redis key this replaced only covered
     // Cashfree (it needed the provider to send an idempotency header) and could not survive a flush.
@@ -204,6 +256,28 @@ export class PaymentsService {
       await this.webhookEventRepository.update({ id: claim.id }, { processedAt: new Date() });
     } finally {
       await this.redlock.unlock(lock);
+    }
+  }
+
+  /** A signed payload we cannot read is a 422 (the sender's problem), not a 500 from a TypeError deep in an adapter. */
+  private parseWebhook(
+    provider: { processWebhook(p: unknown): WebhookResult | null },
+    payload: unknown,
+    gateway: PaymentGateway,
+  ): WebhookResult | null {
+    try {
+      const result = provider.processWebhook(payload);
+      if (result === null) return null; // a signed event type we do not act on
+      if (!result.gatewayOrderId || !Number.isSafeInteger(result.amount)) throw new Error('missing order id or amount');
+      return result;
+    } catch (error) {
+      if (error instanceof ClientError) throw error;
+      this.monitoring.warn('Malformed webhook payload', { context: 'PaymentsService.parseWebhook', data: { gateway } });
+      throw new NotValidClientError({
+        context: 'PaymentsService.parseWebhook',
+        code: ErrorCodes.INVALID_REQUEST,
+        message: 'Malformed webhook payload',
+      });
     }
   }
 
@@ -289,99 +363,122 @@ export class PaymentsService {
       return;
     }
 
-    if (this.isTerminalStatus(payment.status)) {
-      this.monitoring.info('Webhook ignored — payment already in terminal state', {
-        context: 'PaymentsService.processWebhookWithLock',
+    switch (result.status) {
+      case PaymentStatus.SUCCESS:
+        return this.settleSuccess(payment, result, gateway);
+      case PaymentStatus.FAILED:
+        return this.settleFailed(payment, result, gateway, eventId);
+      case PaymentStatus.REFUNDED:
+        return this.settleRefund(payment, result, gateway, eventId);
+      default:
+        // PENDING (Razorpay authorized, Cashfree user-dropped or unknown events): not an outcome, so no change. A later
+        // webhook settles it; turning "not yet" into FAILED here is what used to lose late payments.
+        this.monitoring.info('Webhook reports no final outcome — no state change', {
+          context: 'PaymentsService.processWebhook',
+          data: { paymentId: payment.id, gatewayOrderId: result.gatewayOrderId, gateway, status: result.status },
+        });
+    }
+  }
+
+  /**
+   * Credits the stored amount once, and only if the gateway reports exactly that amount. The status change is
+   * conditional and in the same transaction as the credit (top-up row, then wallet row: the M9 lock order), so
+   * concurrent deliveries cannot both credit or leave status and ledger disagreeing.
+   */
+  private async settleSuccess(payment: WalletTopups, result: WebhookResult, gateway: PaymentGateway): Promise<void> {
+    if (!(SETTLE_FROM[PaymentStatus.SUCCESS] as readonly PaymentStatus[]).includes(payment.status)) {
+      // The same payment again is a redelivery. A different payment on a settled order is money taken that this
+      // top-up will not credit (a second attempt on the order, or a payment after a refund): a person must act.
+      if (result.gatewayPaymentId && payment.gatewayPaymentId && result.gatewayPaymentId !== payment.gatewayPaymentId) {
+        await this.flagForReview(
+          payment,
+          `Another payment (${result.gatewayPaymentId}) succeeded on a ${payment.status} top-up — not credited`,
+          { gateway, gatewayPaymentId: result.gatewayPaymentId, settledPaymentId: payment.gatewayPaymentId },
+        );
+        return;
+      }
+      this.monitoring.info('Success webhook ignored — top-up already settled', {
+        context: 'PaymentsService.settleSuccess',
         data: { paymentId: payment.id, status: payment.status },
       });
       return;
     }
 
-    // Not an outcome: the payment is still in flight. Leave the top-up PENDING for a later webhook to settle,
-    // rather than letting the branch below turn "not yet" into a terminal FAILED.
-    if (result.status === PaymentStatus.PENDING) {
-      this.monitoring.info('Webhook reports payment still pending — no state change', {
-        context: 'PaymentsService.processWebhook',
-        data: { paymentId: payment.id, gatewayOrderId: result.gatewayOrderId, gateway },
+    if (Number(result.amount) !== Number(payment.amount)) {
+      await this.flagForReview(
+        payment,
+        `Paid amount ${result.amount} paise differs from the order amount ${payment.amount} paise — not credited`,
+        { paid: result.amount, expected: payment.amount, gateway, gatewayPaymentId: result.gatewayPaymentId },
+      );
+      return;
+    }
+
+    let outcome: boolean | { settledPaymentId: string };
+    try {
+      outcome = await this.creditTopup(payment, result, gateway);
+    } catch (error) {
+      if (!WALLET_NOT_CREDITABLE.includes((error as { code?: number })?.code as number)) throw error;
+      // Rolled back, so the top-up keeps its status. Acknowledge instead of letting the gateway retry until it gives
+      // up: no retry can fix a missing or blocked wallet, and the money is captured, so a person must act.
+      await this.flagForReview(payment, 'Paid, but the wallet is missing or not active — not credited', {
+        gateway,
+        gatewayPaymentId: result.gatewayPaymentId,
+        code: (error as { code?: number }).code,
       });
       return;
     }
 
-    if (result.status !== PaymentStatus.SUCCESS) {
-      const isRefunded = result.status === PaymentStatus.REFUNDED;
-
-      await this.dataSource.transaction(async (em) => {
-        await em.update(WalletTopups, payment.id, {
-          status: isRefunded ? PaymentStatus.REFUNDED : PaymentStatus.FAILED,
-          gatewayPaymentId: result.gatewayPaymentId || null,
-        });
-
-        const wallet = await em.findOne(Wallet, {
-          where: { user: { id: payment.userId } },
-          select: ['id'],
-        });
-
-        if (!wallet) {
-          this.monitoring.warn('Wallet not found for failed payment transaction', {
-            context: 'PaymentsService.processWebhook',
-            data: { userId: payment.userId, paymentId: payment.id },
-          });
-          return;
-        }
-
-        const transaction = em.create(Transaction, {
-          user: { id: payment.userId } as User,
-          wallet: { id: wallet.id } as Wallet,
-          amount: payment.amount,
-          type: TransactionType.CREDIT,
-          status: TransactionStatus.FAILED,
-          description: isRefunded ? `Payment refunded via ${gateway}` : `Payment failed via ${gateway}`,
-          reference: payment.id,
-          provider: gateway,
-          idempotencyKey: eventId,
-          completedAt: new Date(),
-        });
-
-        await em.save(Transaction, transaction);
-      });
-
-      // await this.walletTopupRepository.update(payment.id, {
-      //   status: isRefunded ? PaymentStatus.REFUNDED : PaymentStatus.FAILED,
-      //   gatewayPaymentId: result.gatewayPaymentId || null,
-      // });
-
-      this.monitoring.info('Payment marked as failed', {
-        context: 'PaymentsService.handleFailedPayment',
-        data: {
-          paymentId: payment.id,
-          userId: payment.userId,
-          amount: payment.amount,
-          status: isRefunded ? PaymentStatus.REFUNDED : PaymentStatus.FAILED,
-          gateway,
-        },
-      });
-
-      await this.notificationQueue.add('single-notification', {
-        type: NotificationJobType.SINGLE,
-        payload: {
-          userId: payment.userId,
-          channel: NotificationChannel.PUSH,
-          category: NotificationCategory.WALLET,
-          title: isRefunded ? 'Payment Refunded' : 'Payment Failed',
-          content: isRefunded
-            ? `${formatPaise(payment.amount)} has been refunded to your wallet.`
-            : `Your payment of ${formatPaise(payment.amount)} could not be processed.`,
-        } as NotificationPayload,
-      });
+    if (typeof outcome === 'object') {
+      // Lost a race to a different payment on the same order (only possible if the Redis lock was lost).
+      await this.flagForReview(
+        payment,
+        `Another payment (${result.gatewayPaymentId}) succeeded on a success top-up — not credited`,
+        { gateway, gatewayPaymentId: result.gatewayPaymentId, settledPaymentId: outcome.settledPaymentId },
+      );
       return;
     }
+    if (!outcome) return;
 
-    // used same Entity Manager for all the operations to ensure atomicity
-    await this.dataSource.transaction(async (em) => {
-      await em.update(WalletTopups, payment.id, {
-        status: PaymentStatus.SUCCESS,
+    await this.notify(
+      payment.userId,
+      'Wallet Credited',
+      `${formatPaise(payment.amount)} has been added to your wallet.`,
+    );
+
+    this.monitoring.info('Wallet credited via webhook', {
+      context: 'PaymentsService.settleSuccess',
+      data: { paymentId: payment.id, userId: payment.userId, amount: payment.amount, gateway, from: payment.status },
+    });
+  }
+
+  /**
+   * The conditional SUCCESS move and the credit, in one transaction. True when credited; false when this payment was
+   * already settled by another delivery; `{ settledPaymentId }` when a different payment settled it first.
+   */
+  private creditTopup(
+    payment: WalletTopups,
+    result: WebhookResult,
+    gateway: PaymentGateway,
+  ): Promise<boolean | { settledPaymentId: string }> {
+    return this.dataSource.transaction(async (em) => {
+      const moved = await this.moveTopup(em, payment.id, SETTLE_FROM[PaymentStatus.SUCCESS], PaymentStatus.SUCCESS, {
         gatewayPaymentId: result.gatewayPaymentId,
       });
+      if (!moved) {
+        // Settled since we read it. By this payment (a redelivery): nothing to do. By another payment: flag.
+        const now = await em.findOne(WalletTopups, { where: { id: payment.id }, select: ['id', 'gatewayPaymentId'] });
+        const settledBy = now?.gatewayPaymentId;
+        return settledBy && result.gatewayPaymentId && settledBy !== result.gatewayPaymentId
+          ? { settledPaymentId: settledBy }
+          : false;
+      }
+
+      // Failed-attempt rows written before M10 used the top-up id as their reference, which the credit needs.
+      await em.update(
+        Transaction,
+        { reference: payment.id, status: TransactionStatus.FAILED },
+        { reference: failedAttemptReference(payment.id) },
+      );
 
       await this.walletService.creditWallet(
         {
@@ -394,22 +491,196 @@ export class PaymentsService {
         },
         em,
       );
+      return true;
+    });
+  }
+
+  /** PENDING → FAILED with one informational FAILED transaction. Nothing is debited: nothing was credited. */
+  private async settleFailed(
+    payment: WalletTopups,
+    result: WebhookResult,
+    gateway: PaymentGateway,
+    eventId?: string,
+  ): Promise<void> {
+    const moved = await this.dataSource.transaction(async (em) => {
+      const changed = await this.moveTopup(em, payment.id, SETTLE_FROM[PaymentStatus.FAILED], PaymentStatus.FAILED, {
+        gatewayPaymentId: result.gatewayPaymentId || null,
+      });
+      if (changed) await this.recordFailedAttempt(em, payment, `Payment failed via ${gateway}`, gateway, eventId);
+      return changed;
     });
 
-    await this.notificationQueue.add('single-notification', {
-      type: NotificationJobType.SINGLE,
-      payload: {
-        userId: payment.userId,
-        channel: NotificationChannel.PUSH,
-        category: NotificationCategory.WALLET,
-        title: 'Wallet Credited',
-        content: `${formatPaise(payment.amount)} has been added to your wallet.`,
-      } as NotificationPayload,
-    });
+    if (!moved) {
+      this.monitoring.info('Failed webhook ignored — top-up not pending', {
+        context: 'PaymentsService.settleFailed',
+        data: { paymentId: payment.id, status: payment.status },
+      });
+      return;
+    }
 
-    this.monitoring.info('Wallet credited via webhook', {
-      context: 'PaymentsService.processWebhookWithLock',
+    await this.notify(
+      payment.userId,
+      'Payment Failed',
+      `Your payment of ${formatPaise(payment.amount)} could not be processed.`,
+    );
+    this.monitoring.info('Payment marked as failed', {
+      context: 'PaymentsService.settleFailed',
       data: { paymentId: payment.id, userId: payment.userId, amount: payment.amount, gateway },
     });
+  }
+
+  /**
+   * A gateway refund returns money to the payer's source, never to the wallet. Before any credit it just closes the
+   * top-up. After a credit the wallet still holds money the gateway has returned: that needs a reversal (M12.6), so
+   * the top-up is flagged with an alert and nothing changes automatically.
+   */
+  private async settleRefund(
+    payment: WalletTopups,
+    result: WebhookResult,
+    gateway: PaymentGateway,
+    eventId?: string,
+  ): Promise<void> {
+    if (payment.status === PaymentStatus.SUCCESS) {
+      return this.flagRefundOfSettled(payment, payment.gatewayPaymentId, result, gateway);
+    }
+
+    // A partial refund means part of a captured payment stays with us: closing the top-up would hide money that was
+    // never credited (e.g. the capture webhook arrives after the refund).
+    if (Number(result.amount) < Number(payment.amount)) {
+      await this.flagForReview(
+        payment,
+        `Partial refund of ${result.amount} paise on a top-up that was never credited — not closed`,
+        { gateway, gatewayPaymentId: result.gatewayPaymentId, refunded: result.amount, expected: payment.amount },
+      );
+      return;
+    }
+
+    const moved = await this.dataSource.transaction(async (em) => {
+      const fromPending = await this.moveTopup(em, payment.id, [PaymentStatus.PENDING], PaymentStatus.REFUNDED, {
+        gatewayPaymentId: result.gatewayPaymentId || null,
+      });
+      if (fromPending) {
+        await this.recordFailedAttempt(em, payment, `Payment refunded via ${gateway}`, gateway, eventId);
+        return true;
+      }
+      // Already FAILED: its failed-attempt row exists, only the status changes.
+      if (await this.moveTopup(em, payment.id, [PaymentStatus.FAILED], PaymentStatus.REFUNDED, {})) return true;
+      // Neither moved: settled since we read it. If a success credited it meanwhile, the refund still needs a person.
+      const now = await em.findOne(WalletTopups, {
+        where: { id: payment.id },
+        select: ['id', 'status', 'gatewayPaymentId'],
+      });
+      return now?.status === PaymentStatus.SUCCESS ? { creditedPaymentId: now.gatewayPaymentId } : false;
+    });
+
+    if (typeof moved === 'object') {
+      return this.flagRefundOfSettled(payment, moved.creditedPaymentId, result, gateway);
+    }
+    if (!moved) return;
+
+    await this.notify(
+      payment.userId,
+      'Payment Refunded',
+      `${formatPaise(payment.amount)} has been refunded to your original payment method.`,
+    );
+  }
+
+  /**
+   * A refund on a credited top-up. Only a refund of the credited payment means the wallet holds money the gateway
+   * returned; a refund of another payment (the uncredited second one) must not lead anyone to reverse the credit.
+   */
+  private async flagRefundOfSettled(
+    payment: WalletTopups,
+    creditedPaymentId: string | null | undefined,
+    result: WebhookResult,
+    gateway: PaymentGateway,
+  ): Promise<void> {
+    const otherPayment =
+      !!result.gatewayPaymentId && !!creditedPaymentId && result.gatewayPaymentId !== creditedPaymentId;
+    const reason = otherPayment
+      ? `Refund of uncredited payment ${result.gatewayPaymentId} — no wallet action`
+      : 'Refunded at the gateway after the wallet was credited — reverse manually';
+    await this.flagForReview(payment, reason, {
+      gateway,
+      gatewayPaymentId: result.gatewayPaymentId,
+      creditedPaymentId,
+    });
+  }
+
+  /** Conditional status change: true only if the top-up was still in one of `from`. Locks the top-up row. */
+  private async moveTopup(
+    em: EntityManager,
+    id: string,
+    from: readonly PaymentStatus[],
+    to: PaymentStatus,
+    changes: Partial<WalletTopups>,
+  ): Promise<boolean> {
+    const updated = await em
+      .createQueryBuilder()
+      .update(WalletTopups)
+      .set({ ...changes, status: to })
+      .where('id = :id AND status IN (:...from)', { id, from })
+      .execute();
+    return updated.affected === 1;
+  }
+
+  private async recordFailedAttempt(
+    em: EntityManager,
+    payment: WalletTopups,
+    description: string,
+    gateway: PaymentGateway,
+    eventId?: string,
+  ): Promise<void> {
+    const wallet = await em.findOne(Wallet, { where: { userId: payment.userId }, select: ['id'] });
+    if (!wallet) {
+      this.monitoring.warn('Wallet not found for failed payment transaction', {
+        context: 'PaymentsService.recordFailedAttempt',
+        data: { userId: payment.userId, paymentId: payment.id },
+      });
+      return;
+    }
+    await em.save(
+      em.create(Transaction, {
+        userId: payment.userId,
+        walletId: wallet.id,
+        amount: payment.amount,
+        type: TransactionType.CREDIT,
+        status: TransactionStatus.FAILED,
+        description,
+        reference: failedAttemptReference(payment.id),
+        provider: gateway,
+        idempotencyKey: eventId,
+        completedAt: new Date(),
+      }),
+    );
+  }
+
+  /** No state change; records why and raises an error-level alert for a person. */
+  private async flagForReview(payment: WalletTopups, reason: string, data: Record<string, unknown>): Promise<void> {
+    // Appended, never overwritten: an earlier reason may still need action. A reason already recorded is not added
+    // again (redeliveries, repeated refund events), so repeats cannot push a new one past the 255 cap.
+    await this.walletTopupRepository
+      .createQueryBuilder()
+      .update(WalletTopups)
+      .set({ reviewReason: () => `left(concat_ws(' | ', "reviewReason", :reason::text), 255)` })
+      .where('id = :id', { id: payment.id })
+      .andWhere(`position(:reason::text in coalesce("reviewReason", '')) = 0`)
+      .setParameters({ reason })
+      .execute();
+    this.monitoring.error(`Top-up ${payment.id} needs review: ${reason}`, {
+      context: 'PaymentsService.flagForReview',
+      data: { paymentId: payment.id, userId: payment.userId, ...data },
+    });
+  }
+
+  private async notify(userId: string, title: string, content: string): Promise<void> {
+    const payload: NotificationPayload = {
+      userId,
+      channel: NotificationChannel.PUSH,
+      category: NotificationCategory.WALLET,
+      title,
+      content,
+    } as NotificationPayload;
+    await this.notificationQueue.add('single-notification', { type: NotificationJobType.SINGLE, payload });
   }
 }

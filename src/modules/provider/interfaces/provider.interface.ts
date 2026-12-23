@@ -39,5 +39,10 @@ export interface IServiceProvider {
   getId(): string; // 'DEMO' | 'AGGREGATOR_A'
   supports(operatorId: string): boolean;
   processRequest(req: ProviderRequest): Promise<ProviderResponse>;
+  /**
+   * FAILED only when the provider definitively says the recharge failed. "Not found", a lookup error or anything
+   * ambiguous must be PENDING (or throw): FAILED releases the user's funds, and if the recharge was in fact delivered
+   * that is a free recharge.
+   */
   checkStatus(req: ProviderStatusRequest): Promise<ProviderResponse>;
 }

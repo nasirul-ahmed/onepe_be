@@ -60,9 +60,10 @@ export class CashfreeProvider extends BasePaymentProvider {
       const response = await this.client.PGCreateOrder(request);
       const order = response.data;
 
-      this.monitoring.info('Cashfree payment order created, provider response ===>', {
+      // Not the whole order: it echoes customer_details (phone, email) and the payment_session_id.
+      this.monitoring.info('Cashfree payment order created', {
         context: 'CashfreeProvider.createOrder',
-        data: { ...order },
+        data: { orderId: order.order_id, orderStatus: order.order_status, amount: order.order_amount },
       });
 
       // return order as T;
@@ -107,14 +108,10 @@ export class CashfreeProvider extends BasePaymentProvider {
       const isValid = this.safeCompare(expected, signature);
 
       if (!isValid) {
+        // Never log the expected or received signature: the expected one is derived from the secret key.
         this.monitoring.warn('Cashfree signature mismatch', {
-          // context: 'CashfreeProvider.verifyWebhookSignature',
-          data: {
-            expected: expected,
-            received: signature,
-            timestamp,
-            rawBodyLength: rawBody.length,
-          },
+          context: 'CashfreeProvider.verifyWebhookSignature',
+          data: { timestamp, rawBodyLength: rawBody.length },
         });
       }
 
@@ -124,8 +121,22 @@ export class CashfreeProvider extends BasePaymentProvider {
     }
   }
 
-  processWebhook(payload: any): WebhookResult {
+  processWebhook(payload: any): WebhookResult | null {
     const { data, type } = payload;
+
+    // Refund webhooks have no data.payment: the refund is in data.refund (or data.auto_refund).
+    if (type === CashfreeWebhookEvent.REFUND_STATUS || type === CashfreeWebhookEvent.AUTO_REFUND_STATUS) {
+      const refund = data.refund ?? data.auto_refund;
+      return {
+        gatewayPaymentId: refund.cf_payment_id == null ? '' : String(refund.cf_payment_id),
+        gatewayOrderId: refund.order_id ?? data.order?.order_id,
+        amount: rupeesToPaise(refund.refund_amount), // rupees refunded
+        // A cancelled refund means the money stayed with us: nothing to settle.
+        status: refund.refund_status === 'SUCCESS' ? PaymentStatus.REFUNDED : PaymentStatus.PENDING,
+      };
+    }
+
+    if (!data?.payment) return null; // e.g. PAYMENT_CHARGES_WEBHOOK (fees): nothing for a top-up to settle
 
     return {
       gatewayPaymentId: data.payment.cf_payment_id.toString(),
@@ -136,22 +147,22 @@ export class CashfreeProvider extends BasePaymentProvider {
   }
 
   private mapWebhookEventToStatus(eventType: string): PaymentStatus {
-    // TODO: in future we may need to add more events types/status
-    const statusMap: Record<CashfreeWebhookEvent, PaymentStatus> = {
+    // USER_DROPPED is not an outcome: the user left the checkout but can still pay the same order, so it maps to
+    // "no change" (PENDING). Unknown events do the same instead of becoming a final FAILED.
+    const statusMap: Partial<Record<CashfreeWebhookEvent, PaymentStatus>> = {
       [CashfreeWebhookEvent.PAYMENT_SUCCESS]: PaymentStatus.SUCCESS,
       [CashfreeWebhookEvent.PAYMENT_FAILED]: PaymentStatus.FAILED,
-      [CashfreeWebhookEvent.PAYMENT_USER_DROPPED]: PaymentStatus.FAILED,
-      [CashfreeWebhookEvent.PAYMENT_REFUND]: PaymentStatus.REFUNDED,
+      [CashfreeWebhookEvent.PAYMENT_USER_DROPPED]: PaymentStatus.PENDING,
     };
 
-    const status = statusMap[eventType as CashfreeWebhookEvent];
+    const status = statusMap[eventType as keyof typeof statusMap];
 
     if (!status) {
       this.monitoring.warn('Unknown Cashfree webhook event type', {
         context: 'CashfreeProvider.mapWebhookEventToStatus',
         data: { eventType },
       });
-      return PaymentStatus.FAILED;
+      return PaymentStatus.PENDING;
     }
 
     return status;

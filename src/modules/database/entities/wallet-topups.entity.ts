@@ -1,8 +1,9 @@
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { Exclude } from 'class-transformer';
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
 @Entity('wallet_topups')
+@Index('UQ_wallet_topups_gateway_order_id', ['gatewayOrderId'], { unique: true })
 export class WalletTopups {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -36,6 +37,10 @@ export class WalletTopups {
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   gatewayPaymentId: string;
+
+  /** Why this top-up needs a person (amount mismatch, refund after credit, order creation failed). Null if fine. */
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  reviewReason: string | null;
 
   @Column({ type: 'enum', enum: PaymentStatus, default: PaymentStatus.PENDING })
   status: PaymentStatus;
