@@ -14,7 +14,8 @@ import { ServiceOrderService } from './service-order.service';
     MonitoringModule,
     WalletModule,
     ProviderModule,
-    TypeOrmModule.forFeature([ServiceOrder, ServiceOrderRepository]),
+    // Entities only. Custom repositories are ordinary providers (below), not TypeORM entities.
+    TypeOrmModule.forFeature([ServiceOrder]),
   ],
   providers: [ServiceOrderRepository, ServiceOrderProcessor, ServiceOrderScheduler, ServiceOrderService],
   exports: [ServiceOrderRepository, ServiceOrderService, ServiceOrderProcessor],

@@ -8,9 +8,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { NOTIFICATION_QUEUE_CONFIG } from '@shared/constants';
 import { CacheModule } from '../cache/cache.module';
 import { MonitoringModule } from '../monitoring/monitoring.module';
+import { DemoPaymentsService } from './demo-payments.service';
 import { PaymentProviderFactory } from './factories/payment-provider.factory';
 import { PaymentsService } from './payments.service';
 import { CashfreeProvider } from './providers/cashfree.provider';
+import { DemoPaymentProvider } from './providers/demo.provider';
 import { RazorpayProvider } from './providers/razorpay.provider';
 // import { WebhookController } from './services/webhook.service';
 import { AppConfigModule } from '@configuration/app';
@@ -39,8 +41,15 @@ import { RedlockClientModule } from '@modules/redlock/redlock-client.module';
       },
     }),
   ],
-  providers: [PaymentsService, PaymentProviderFactory, RazorpayProvider, CashfreeProvider],
+  providers: [
+    PaymentsService,
+    PaymentProviderFactory,
+    RazorpayProvider,
+    CashfreeProvider,
+    DemoPaymentProvider,
+    DemoPaymentsService,
+  ],
   // controllers: [WebhookController],
-  exports: [PaymentsService, PaymentProviderFactory],
+  exports: [PaymentsService, PaymentProviderFactory, DemoPaymentsService],
 })
 export class PaymentsModule {}

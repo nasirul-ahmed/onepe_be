@@ -1,9 +1,9 @@
+import { ServiceOrderStatus } from '@modules/database/entities/service-order.entity';
 import { MAX_RETRIES, ServiceOrderRepository } from '@modules/database/repositories/service-order.repository';
 import { RedlockClient } from '@modules/redlock/redlock.client';
 import { MonitoringService } from '@monitoring';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { InjectRepository } from '@nestjs/typeorm';
 import { ProviderStatus } from '../provider/interfaces/provider.interface';
 import { ProviderFactory } from '../provider/provider.factory';
 import { ServiceOrderProcessor } from './service-order.processor';
@@ -11,6 +11,8 @@ import { ServiceOrderProcessor } from './service-order.processor';
 const EXPIRY_MS = 90_000;
 const LOCK_TTL_MS = 55_000; // just under 1 minute, matches cron interval
 const SWEEP_BATCH = 50;
+/** States whose outcome is still open; anything else has been finalized and must not be touched again. */
+const OPEN_STATUSES: readonly ServiceOrderStatus[] = [ServiceOrderStatus.PENDING, ServiceOrderStatus.PROCESSING];
 
 @Injectable()
 export class ServiceOrderScheduler {
@@ -21,7 +23,9 @@ export class ServiceOrderScheduler {
     private readonly redlock: RedlockClient,
     private readonly providerFactory: ProviderFactory,
     private readonly processor: ServiceOrderProcessor,
-    @InjectRepository(ServiceOrderRepository) private readonly orderRepo: ServiceOrderRepository,
+    // A plain Nest provider, injected by class. @InjectRepository(ServiceOrderRepository) resolved to a generic
+    // TypeORM Repository without findPendingDue/findStaleOrders, so both crons threw on every run.
+    private readonly orderRepo: ServiceOrderRepository,
   ) {}
 
   @Cron(CronExpression.EVERY_30_SECONDS)
@@ -32,7 +36,7 @@ export class ServiceOrderScheduler {
 
     this.logger.log(`Polling ${orders.length} pending orders`);
 
-    await Promise.allSettled(orders.map((order) => this.pollOne(order.id)));
+    this.reportFailures('poll', orders, await Promise.allSettled(orders.map((order) => this.pollOne(order.id))));
   }
 
   /**
@@ -52,7 +56,23 @@ export class ServiceOrderScheduler {
 
     this.monitor.warn(`Resolving ${stale.length} stale orders`);
 
-    await Promise.allSettled(stale.map((order) => this.resolveStaleOne(order.id)));
+    this.reportFailures(
+      'expiry',
+      stale,
+      await Promise.allSettled(stale.map((order) => this.resolveStaleOne(order.id))),
+    );
+  }
+
+  /** allSettled swallows rejections; a finalize that keeps failing must at least be visible in the logs. */
+  private reportFailures(sweep: string, orders: { id: string }[], results: PromiseSettledResult<void>[]): void {
+    results.forEach((result, i) => {
+      if (result.status === 'rejected') {
+        this.monitor.error(`Order ${orders[i].id}: ${sweep} sweep failed`, {
+          context: ServiceOrderScheduler.name,
+          error: result.reason,
+        });
+      }
+    });
   }
 
   private async resolveStaleOne(orderId: string): Promise<void> {
@@ -65,8 +85,8 @@ export class ServiceOrderScheduler {
     try {
       const order = await this.orderRepo.findById(orderId);
 
-      // Re-read under the lock — the poller may have finalized it since the sweep query.
-      if (!order || order.retryCount >= MAX_RETRIES) return;
+      // Re-read under the lock: another cron or instance may have finalized or parked it since the sweep query.
+      if (!order || !OPEN_STATUSES.includes(order.status) || order.retryCount >= MAX_RETRIES) return;
 
       const status = await this.queryProviderStatus(order.id, order.providerReferenceId, order.metadata?.operatorId);
 
@@ -92,8 +112,8 @@ export class ServiceOrderScheduler {
    */
   private async parkForVerification(orderId: string, providerUnreachable: boolean): Promise<void> {
     const reason = providerUnreachable
-      ? 'Provider status unavailable after expiry — outcome unknown, funds still held'
-      : 'Provider still reports pending after expiry — outcome unknown, funds still held';
+      ? 'Provider status unavailable (no reference, or status check failed) — outcome unknown, funds still held'
+      : 'Provider still reports pending after all retries — outcome unknown, funds still held';
 
     await this.orderRepo.update(orderId, {
       retryCount: MAX_RETRIES,
@@ -136,7 +156,15 @@ export class ServiceOrderScheduler {
 
     try {
       const order = await this.orderRepo.findById(orderId);
-      if (!order || !order.providerReferenceId) return;
+      // Re-read under the lock: skip anything finalized or parked since the sweep query.
+      if (
+        !order ||
+        order.status !== ServiceOrderStatus.PENDING ||
+        order.retryCount >= MAX_RETRIES ||
+        !order.providerReferenceId
+      ) {
+        return;
+      }
 
       const provider = this.providerFactory.resolve(order.metadata?.operatorId);
 
@@ -152,6 +180,10 @@ export class ServiceOrderScheduler {
         await this.processor.finalizeSuccess(orderId, response.providerReferenceId);
       } else if (response.status === ProviderStatus.FAILED) {
         await this.processor.finalizeFailed(orderId, response.message);
+      } else if (order.retryCount + 1 >= MAX_RETRIES) {
+        // Out of retries and still pending: park with an alert. A bare retryCount bump to the ceiling would take
+        // the order out of both sweeps silently, leaving the funds held with nobody told.
+        await this.parkForVerification(orderId, false);
       } else {
         // Still pending — reschedule with incremented retry count
         await this.orderRepo.update(orderId, {

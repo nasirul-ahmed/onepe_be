@@ -1,23 +1,15 @@
 import {
   AuthService,
+  parseRefreshToken,
   REFRESH_TOKEN_COOKIE,
   refreshTokenCookieBaseOptions,
   refreshTokenCookieOptions,
 } from '@modules/auth';
-import {
-  Body,
-  Controller,
-  HttpCode,
-  HttpStatus,
-  Post,
-  Req,
-  Res,
-  UnauthorizedException,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { ErrorCodes } from '@shared/constants';
 import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
+import { NotAuthenticatedClientError } from '@shared/errors/client/not-authenticated.error';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { RateLimit, RateLimitGuard } from '@shared/guards/rate-limit.guard';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -59,22 +51,24 @@ export class AuthController {
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  @RateLimit({ ttl: RATE_LIMIT_WINDOW_SECONDS, limit: 30, bodyKey: 'userId' })
+  // Keyed by IP: the request carries no trustworthy identity until the token is checked.
+  @RateLimit({ ttl: RATE_LIMIT_WINDOW_SECONDS, limit: 30 })
   async refreshTokens(
     @Req() req: FastifyRequest,
     @Res({ passthrough: true }) response: FastifyReply,
     @Body() body?: RefreshTokenDto,
   ) {
-    const sessionId = req.cookies?.[REFRESH_TOKEN_COOKIE] || body?.refreshToken;
-    const userId = body?.userId;
+    // The httpOnly cookie for the web app; the body field for native clients that cannot hold cookies.
+    const refreshToken = req.cookies?.[REFRESH_TOKEN_COOKIE] || body?.refreshToken;
 
-    if (!sessionId || !userId) {
-      throw new UnauthorizedException({
+    if (!refreshToken) {
+      throw new NotAuthenticatedClientError({
+        context: 'AuthController.refreshTokens',
         message: 'Invalid refresh request: missing credentials',
         code: ErrorCodes.REFRESH_TOKEN_NOT_FOUND,
       });
     }
-    const newTokens = await this.authService.refreshToken(userId, sessionId);
+    const newTokens = await this.authService.refreshToken(refreshToken);
 
     response.setCookie(REFRESH_TOKEN_COOKIE, newTokens.refresh_token, refreshTokenCookieOptions());
 
@@ -88,11 +82,12 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   async logout(@Req() req: FastifyRequest, @Res({ passthrough: true }) response: FastifyReply) {
-    const sessionId = req.cookies?.[REFRESH_TOKEN_COOKIE];
+    const parsed = parseRefreshToken(req.cookies?.[REFRESH_TOKEN_COOKIE]);
     const user = req.user;
 
-    if (sessionId && user?.id) {
-      await this.authService.logout(user.id, sessionId);
+    // Only the caller's own session: the cookie's user id must match the authenticated user.
+    if (parsed && user?.id === parsed.userId) {
+      await this.authService.logout(user.id, parsed.sessionId);
     }
     response.clearCookie(REFRESH_TOKEN_COOKIE, refreshTokenCookieBaseOptions());
 

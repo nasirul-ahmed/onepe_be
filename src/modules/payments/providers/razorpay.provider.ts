@@ -11,23 +11,31 @@ import { BasePaymentProvider } from './base.provider';
 @Injectable()
 export class RazorpayProvider extends BasePaymentProvider {
   readonly gateway = PaymentGateway.RAZORPAY;
-  private readonly client: Razorpay;
+  private _client?: Razorpay;
 
   constructor(
     private readonly configService: PaymentsConfigService,
     private readonly monitoringService: MonitoringService,
   ) {
     super();
-    this.client = new Razorpay({
+  }
+
+  /**
+   * Built on first use. The SDK throws on an empty key_id at construction, which used to abort app boot whenever
+   * Razorpay was unconfigured, even though the factory never registers it then.
+   */
+  private get client(): Razorpay {
+    this._client ??= new Razorpay({
       key_id: this.configService.razorpay.keyId,
       key_secret: this.configService.razorpay.keySecret,
     });
+    return this._client;
   }
 
   async createOrder<T = any>(createPaymentDto: CreatePayment): Promise<T> {
     try {
       const options = {
-        amount: createPaymentDto.amount * 100, // Convert to paise
+        amount: createPaymentDto.amount, // already integer paise, which Razorpay expects
         currency: createPaymentDto.currency || Currency.INR,
         receipt: createPaymentDto.receipt,
         notes: {
@@ -46,7 +54,7 @@ export class RazorpayProvider extends BasePaymentProvider {
       const returnData = {
         key: this.configService.razorpay.keyId,
         gatewayOrderId: order.id,
-        amount: order.amount,
+        amount: Number(order.amount), // paise
         currency: order.currency as Currency,
         gatewayResponse: order,
       };
@@ -72,7 +80,7 @@ export class RazorpayProvider extends BasePaymentProvider {
     return {
       gatewayPaymentId: payment.id,
       gatewayOrderId: payment.order_id,
-      amount: payment.amount / 100, // paise → rupees
+      amount: Number(payment.amount), // Razorpay reports paise
       status: payment.status === 'captured' ? PaymentStatus.SUCCESS : PaymentStatus.FAILED,
     };
   }

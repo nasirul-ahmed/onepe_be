@@ -8,6 +8,7 @@ import { TransactionStatus, TransactionType } from '@shared/enums/transaction.en
 import { Currency, WalletStatus } from '@shared/enums/wallet.enum';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
+import { formatPaise } from '@shared/helpers/money';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Transaction } from '../database/entities/transaction.entity';
 import { User } from '../database/entities/user.entity';
@@ -169,7 +170,8 @@ export class WalletService {
       const availableBalance = Number(wallet.balance) - Number(wallet.heldBalance);
       if (availableBalance < amount) {
         throw new NotValidClientError({
-          message: `Insufficient available balance. Required: ${amount}, Available: ${availableBalance}`,
+          // amount and availableBalance are paise; the message is user-facing, so format them as rupees.
+          message: `Insufficient available balance. Required: ${formatPaise(amount)}, Available: ${formatPaise(availableBalance)}`,
           code: ErrorCodes.INSUFFICIENT_BALANCE,
           context: { availableBalance, requiredAmount: amount },
         });

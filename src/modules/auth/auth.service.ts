@@ -12,6 +12,7 @@ import { NotificationJobType } from '@shared/enums/notification-queue.enum';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { OtpType } from '@shared/enums/otp-type.enum';
 import { UserRole, UserStatus } from '@shared/enums/user-enums';
+import { NotAuthenticatedClientError } from '@shared/errors/client/not-authenticated.error';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { generateUUid } from '@shared/helpers/utils';
@@ -21,6 +22,7 @@ import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { Queue } from 'bullmq';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
+import { composeRefreshToken, parseRefreshToken } from './refresh-token';
 import { OTPService } from './services/otp.service';
 
 @Injectable()
@@ -172,7 +174,7 @@ export class AuthService {
 
     return {
       access_token: this.jwtService.generateToken(payload),
-      refresh_token: sessionId,
+      refresh_token: composeRefreshToken(user.id, sessionId),
       user: {
         id: user.id,
         email: user.email,
@@ -184,39 +186,48 @@ export class AuthService {
     };
   }
 
-  async refreshToken(userId: string, sessionId: string) {
-    try {
-      const session = await this.sessionService.get(userId, sessionId);
+  /**
+   * Issues a new access token for a live session. The refresh token (`userId.sessionId`) is all that is needed.
+   * Every failure is a 401 with one code, so a caller learns nothing about which check failed.
+   */
+  async refreshToken(refreshToken: string) {
+    const parsed = parseRefreshToken(refreshToken);
+    const session = parsed ? await this.sessionService.get(parsed.userId, parsed.sessionId) : null;
 
-      if (!session) {
-        throw new Error('Session expired or revoked');
-      }
-
-      const user = await this.userRepository.findOne({
-        where: { id: session.userId },
-        select: ['id', 'tokenVersion', 'role'],
-      });
-
-      if (!user || user.tokenVersion !== session.tokenVersion) {
-        await this.sessionService.revoke(session.userId, sessionId);
-        throw new Error('Session invalidated globally');
-      }
-
-      const newPayload: AuthUser = {
-        id: user.id,
-        sessionId: session.sessionId,
-        role: user.role,
-        phone: user.phone,
-        isAdmin: user.role === UserRole.CMS,
-      };
-
-      return {
-        access_token: this.jwtService.generateToken(newPayload),
-        refresh_token: sessionId,
-      };
-    } catch (error) {
-      throw new Error('Invalid refresh token');
+    if (!parsed || !session || session.userId !== parsed.userId || session.sessionId !== parsed.sessionId) {
+      throw this.refreshRejected('Session expired or revoked');
     }
+
+    const user = await this.userRepository.findOne({
+      where: { id: session.userId },
+      select: ['id', 'tokenVersion', 'role', 'phone'],
+    });
+
+    if (!user || user.tokenVersion !== session.tokenVersion) {
+      await this.sessionService.revoke(session.userId, session.sessionId);
+      throw this.refreshRejected('Session invalidated');
+    }
+
+    const newPayload: AuthUser = {
+      id: user.id,
+      sessionId: session.sessionId,
+      role: user.role,
+      phone: user.phone,
+      isAdmin: user.role === UserRole.CMS,
+    };
+
+    return {
+      access_token: this.jwtService.generateToken(newPayload),
+      refresh_token: composeRefreshToken(user.id, session.sessionId),
+    };
+  }
+
+  private refreshRejected(message: string): NotAuthenticatedClientError {
+    return new NotAuthenticatedClientError({
+      context: 'AuthService.refreshToken',
+      message,
+      code: ErrorCodes.REFRESH_TOKEN_EXPIRED,
+    });
   }
 
   async logout(userId: string, sessionId: string) {

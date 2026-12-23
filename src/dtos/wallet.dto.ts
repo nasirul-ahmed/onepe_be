@@ -4,7 +4,7 @@ import { Currency } from '@shared/enums/wallet.enum';
 import { Expose, Type } from 'class-transformer';
 import { IsNumber } from 'class-validator';
 
-/** POST /wallet/topup-initiate. Amount is in rupees; the 1–50,000 range is checked in the controller (INVALID_AMOUNT). */
+/** POST /wallet/topup-initiate. Amount is in RUPEES (max 2 decimals); range 1–50,000 is checked in the controller (INVALID_AMOUNT). */
 export class InitiateTopupDto {
   @ApiProperty({ example: 100 })
   @Type(() => Number)
@@ -24,6 +24,7 @@ export interface InitiateTopupResponseDto {
   gateway?: string;
   key?: string;
   gatewayOrderId?: string;
+  /** PAISE (e.g. ₹500 → 50000). Razorpay checkout takes this value as is. */
   amount?: number;
   currency?: Currency;
   paymentSessionId?: string;
@@ -36,6 +37,7 @@ export class WalletTopupResponseDto {
   @Expose()
   referenceId: string;
 
+  /** PAISE. */
   @Expose()
   amount: number;
 

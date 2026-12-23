@@ -1,15 +1,25 @@
+import { HttpRequest, IHttpRequestOptions, IHttpResponse } from '@http-request';
 import { Injectable } from '@nestjs/common';
 import { PaymentGateway } from '@shared/enums/payment.enum';
 import * as crypto from 'crypto';
-import { HttpRequest, IHttpRequestOptions, IHttpResponse } from '@http-request';
-import { CreateOrderResult, CreatePayment, IPaymentProvider, WebhookResult } from '../interfaces/payment-provider.interface';
+import {
+  CreateOrderResult,
+  CreatePayment,
+  IPaymentProvider,
+  WebhookResult,
+} from '../interfaces/payment-provider.interface';
 
 @Injectable()
 export abstract class BasePaymentProvider implements IPaymentProvider {
   abstract readonly gateway: PaymentGateway;
 
   abstract createOrder(createPaymentDto: CreatePayment): Promise<CreateOrderResult>;
-  abstract verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>, timestamp?: string): boolean;
+  abstract verifyWebhookSignature(
+    signature: string,
+    rawBody: Buffer<ArrayBufferLike>,
+    timestamp?: string,
+    eventId?: string,
+  ): boolean;
   abstract processWebhook(webhookData: unknown): WebhookResult;
 
   protected hmac(secret: string, data: Buffer<ArrayBufferLike> | string, digest: 'hex' | 'base64' = 'hex'): string {

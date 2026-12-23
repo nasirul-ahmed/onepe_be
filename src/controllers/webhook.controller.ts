@@ -1,4 +1,5 @@
 import { PaymentsService } from '@modules/payments/payments.service';
+import { DEMO_WEBHOOK_HEADERS } from '@modules/payments/providers/demo.provider';
 import { MonitoringService } from '@monitoring';
 import { Body, Controller, Headers, Post, RawBodyRequest, Req } from '@nestjs/common';
 import { PaymentGateway } from '@shared/enums/payment.enum';
@@ -37,6 +38,21 @@ export class WebhookController {
       undefined,
       eventId,
     );
+  }
+
+  /**
+   * Simulated gateway (M5). Same pipeline as the real gateways; rejected with "provider not available" unless the
+   * demo gateway is loaded (PAYMENTS_DEMO_ENABLED=true, never in production).
+   */
+  @Post('demo')
+  async demo(
+    @Headers(DEMO_WEBHOOK_HEADERS.signature) signature: string,
+    @Headers(DEMO_WEBHOOK_HEADERS.timestamp) timestamp: string,
+    @Headers(DEMO_WEBHOOK_HEADERS.eventId) eventId: string,
+    @Body() payload: unknown,
+    @Req() req: RawBodyRequest<FastifyRequest>,
+  ): Promise<void> {
+    await this.paymentService.handleWebhook(PaymentGateway.DEMO, signature, req.rawBody, payload, timestamp, eventId);
   }
 
   @Post('cashfree')

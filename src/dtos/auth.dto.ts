@@ -31,17 +31,12 @@ export class VerifyOtpDto {
   type?: OtpType;
 }
 
+/** POST /auth/refresh. Web clients send nothing (the httpOnly cookie is used); native clients may send the token. */
 export class RefreshTokenDto {
-  @ApiProperty({ required: false })
+  @ApiProperty({ required: false, description: 'Refresh token (userId.sessionId) for clients without cookies' })
   @IsString()
   @IsOptional()
   refreshToken?: string;
-
-  // Optional here so the controller keeps returning REFRESH_TOKEN_NOT_FOUND when it is missing.
-  @ApiProperty({ required: false })
-  @IsString()
-  @IsOptional()
-  userId?: string;
 }
 
 export class AuthResponseDto {

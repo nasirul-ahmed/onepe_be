@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { CashfreeWebhookEvent } from '@shared/enums/cashfree.enum';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { Currency } from '@shared/enums/wallet.enum';
+import { paiseToRupees, rupeesToPaise } from '@shared/helpers/money';
 import { Cashfree, CFEnvironment } from 'cashfree-pg';
 import { MonitoringService } from '../../monitoring';
 import { CreatePayment, WebhookResult } from '../interfaces/payment-provider.interface';
@@ -42,7 +43,7 @@ export class CashfreeProvider extends BasePaymentProvider {
   async createOrder<T = any>(createPaymentDto: CreatePayment): Promise<T> {
     try {
       const request = {
-        order_amount: createPaymentDto.amount,
+        order_amount: paiseToRupees(createPaymentDto.amount), // Cashfree takes rupees; we hold paise
         order_currency: createPaymentDto.currency || Currency.INR,
         order_id: createPaymentDto.referenceId,
         customer_details: {
@@ -51,7 +52,8 @@ export class CashfreeProvider extends BasePaymentProvider {
           customer_email: createPaymentDto.customerEmail,
         },
         order_meta: {
-          return_url: `${this.appConfig.frontedBaseURL}/home/verify?order_id={order_id}`, // TODO: need to update url match with frontend url
+          // Back to the top-up screen, which polls GET /wallet/topup/by-order/:order_id for the server's verdict.
+          return_url: `${this.appConfig.frontedBaseURL}/home/wallet-topup?order_id={order_id}`,
         },
       };
 
@@ -67,7 +69,7 @@ export class CashfreeProvider extends BasePaymentProvider {
 
       return {
         gatewayOrderId: order.order_id, // Cashfree uses order_id
-        amount: createPaymentDto.amount,
+        amount: createPaymentDto.amount, // paise
         currency: order.order_currency,
         paymentSessionId: order.payment_session_id, // what frontend needs for checkout
         gatewayResponse: order,
@@ -128,7 +130,7 @@ export class CashfreeProvider extends BasePaymentProvider {
     return {
       gatewayPaymentId: data.payment.cf_payment_id.toString(),
       gatewayOrderId: data.order.order_id,
-      amount: data.payment.payment_amount,
+      amount: rupeesToPaise(data.payment.payment_amount), // Cashfree reports rupees
       status: this.mapWebhookEventToStatus(type),
     };
   }

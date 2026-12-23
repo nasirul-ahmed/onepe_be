@@ -45,18 +45,25 @@ export const TEST_ENV: Record<string, string> = {
   LOG_APP_MAX_DEPTH: '10',
 
   // Tests must never reach a real payment provider.
-  // Razorpay cannot be left empty: RazorpayProvider builds the SDK client in its constructor and the SDK
-  // throws on an empty key_id, which aborts app boot. A dummy key makes no network call at construction.
-  // The top-up route hard-codes Cashfree, which stays disabled (empty keys). TODO(M5): build the client
-  // lazily / only when the gateway is enabled, then empty these.
-  RAZORPAY_KEY_ID: 'rzp_test_integration_dummy',
-  RAZORPAY_KEY_SECRET: 'integration_dummy_secret',
-  RAZORPAY_WEBHOOK_SECRET: 'integration_dummy_webhook_secret',
+  // Razorpay stays unconfigured: its SDK client is built lazily (M5), so empty keys no longer abort boot.
+  RAZORPAY_KEY_ID: '',
+  RAZORPAY_KEY_SECRET: '',
+  RAZORPAY_WEBHOOK_SECRET: '',
+  // Cashfree is enabled with dummy credentials and is the default gateway, so the top-up route runs the real
+  // adapter. Tests stub only the SDK's HTTP call (PGCreateOrder) and sign webhooks with this secret.
   CASHFREE_ENV: 'SANDBOX',
-  CASHFREE_APP_ID: '',
-  CASHFREE_SECRET_KEY: '',
+  CASHFREE_APP_ID: 'cf_test_integration_dummy',
+  CASHFREE_SECRET_KEY: 'cf_integration_dummy_secret',
   CASHFREE_WEBHOOK_SECRET: '',
   CASHFREE_BASE_URL: '',
+  // M5. The demo gateway is loaded (NODE_ENV=test is not production); demo-payments.int-spec.ts switches the
+  // default gateway to demo for its own app instance.
+  PAYMENTS_DEFAULT_GATEWAY: 'cashfree',
+  PAYMENTS_DEMO_ENABLED: 'true',
+  DEMO_WEBHOOK_SECRET: 'integration-demo-webhook-secret',
+
+  // M7: the fixed dev OTP 123456 is stored only with this flag (allowed in development/test only).
+  OTP_DEV_BYPASS: 'true',
 
   DEMO_SUCCESS_RATE: '100',
   PLANS_API_URL: '',

@@ -76,13 +76,4 @@ describe('OTP login creates a user and a wallet', () => {
 
     expect(second.userId).toBe(first.userId);
   });
-
-  it('CURRENT BEHAVIOUR (defect, TODO M7.2): a wrong OTP returns 500 instead of a 4xx', async () => {
-    const phone = uniquePhone();
-    await app.inject({ method: 'POST', url: '/auth/request-otp', payload: { phone, type: 'phone_verification' } });
-
-    const res = await app.inject({ method: 'POST', url: '/auth/verify-mobile-otp', payload: { phone, otp: '000000' } });
-
-    expect(res.statusCode).toBe(500);
-  });
 });

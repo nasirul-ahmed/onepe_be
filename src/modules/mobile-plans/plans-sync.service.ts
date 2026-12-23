@@ -1,3 +1,4 @@
+import { HttpRequest, HttpRequestOptions, IHttpRequestOptions, IHttpResponse, MethodsEnum } from '@http-request';
 import { CacheService } from '@modules/cache/cache.service';
 import { MobilePlan } from '@modules/database/entities/mobile-plan.entity';
 import { OperatorCircle } from '@modules/database/entities/operator-circle.entity';
@@ -7,7 +8,6 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { planCacheKey } from '@shared/helpers/operatorHelper';
 import { timer } from '@shared/helpers/utils';
-import { HttpRequest, HttpRequestOptions, IHttpRequestOptions, IHttpResponse, MethodsEnum } from '@http-request';
 import { Repository } from 'typeorm';
 
 @Injectable()
@@ -33,6 +33,14 @@ export class PlansSyncService {
     });
 
     return HttpRequest.execute<Body, Response>(httpRequestOptions);
+  }
+
+  /**
+   * Whether the external plans API is configured. Without it every sync call would go to an undefined URL.
+   * Reads process.env like fetchPlansFromProvider below (existing debt: no typed config class for it yet).
+   */
+  isConfigured(): boolean {
+    return Boolean(process.env.PLANS_API_URL && process.env.PLANS_API_KEY);
   }
 
   async syncAllPlans(): Promise<{ success: number; failed: number }> {

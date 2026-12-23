@@ -6,6 +6,7 @@ import {
   ClassSerializerInterceptor,
   Controller,
   Get,
+  Param,
   Post,
   Req,
   UseGuards,
@@ -15,11 +16,11 @@ import { ErrorCodes } from '@shared/constants';
 import { IsAuthenticated } from '@shared/decorators/is-authenticated.decorator';
 import { SkipSerialization } from '@shared/decorators/skip-serialization.decorator';
 import { PaginationRequestDto } from '@shared/dtos/pagination-request.dto';
-import { PaymentGateway } from '@shared/enums/payment.enum';
 import { Currency } from '@shared/enums/wallet.enum';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { AuthGuard } from '@shared/guards/auth.guard';
 import { RateLimit, RateLimitGuard } from '@shared/guards/rate-limit.guard';
+import { hasWholePaise, rupeesToPaise } from '@shared/helpers/money';
 import { generateUUid } from '@shared/helpers/utils';
 import { AuthenticatedRequest } from '@shared/interfaces/IAuthRequest';
 import { InitiateTopupDto, InitiateTopupResponseDto } from '../dtos/wallet.dto';
@@ -33,6 +34,20 @@ export class WalletController {
     private readonly ledgerService: WalletLedgerService,
     private readonly paymentsService: PaymentsService,
   ) {}
+
+  /** Status of one of the caller's top-ups, for the checkout UI to poll (M6). 404 if missing or not theirs. */
+  @Get('topup/:topupId')
+  @SkipSerialization() // plain literal
+  async getTopupStatus(@Req() req: AuthenticatedRequest, @Param('topupId') topupId: string) {
+    return this.paymentsService.getTopupStatus(req.user.id, { topupId });
+  }
+
+  /** Same, by gateway order id: Cashfree's return_url only carries `{order_id}`. */
+  @Get('topup/by-order/:gatewayOrderId')
+  @SkipSerialization()
+  async getTopupStatusByOrder(@Req() req: AuthenticatedRequest, @Param('gatewayOrderId') gatewayOrderId: string) {
+    return this.paymentsService.getTopupStatus(req.user.id, { gatewayOrderId });
+  }
 
   @Get('balance')
   @SkipSerialization() // getWalletBalance returns a field-by-field literal, no entity
@@ -67,15 +82,20 @@ export class WalletController {
     @Body() body: InitiateTopupDto,
   ): Promise<InitiateTopupResponseDto> {
     const { id: userId, phone } = req.user;
-    const amount = Number(body.amount);
+    const amountInRupees = Number(body.amount);
 
-    if (!amount || amount <= 0 || amount > 50000) {
+    // Input is rupees; at most 2 decimals so it converts to whole paise without rounding.
+    if (!amountInRupees || amountInRupees < 1 || amountInRupees > 50000 || !hasWholePaise(amountInRupees)) {
       throw new NotValidClientError({
         context: 'WalletController.initiateTopup',
-        message: 'Invalid amount. Must be between 1 and 50000.',
+        message: 'Invalid amount. Must be between 1 and 50000 rupees, with at most 2 decimal places.',
         code: ErrorCodes.INVALID_AMOUNT,
       });
     }
+
+    // The single rupees → paise conversion for top-ups. Everything downstream (adapters, wallet_topups,
+    // the webhook credit) is paise.
+    const amount = rupeesToPaise(amountInRupees);
 
     const referenceId = generateUUid();
 
@@ -86,7 +106,7 @@ export class WalletController {
       referenceId,
       currency: Currency.INR,
       description: 'Wallet top-up',
-      gateway: PaymentGateway.CASHFREE, // dynamic later
+      gateway: this.paymentsService.defaultGateway(), // PAYMENTS_DEFAULT_GATEWAY
     };
 
     // if (payload.gateway === PaymentGateway.CASHFREE) {

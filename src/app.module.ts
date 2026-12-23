@@ -25,6 +25,7 @@ import { SerializerInterceptor } from '@shared/interceptors/serializer.intercept
 import { AppServicesController } from './controllers/app-services.controller';
 import { AuthController } from './controllers/auth.controller';
 import { BannerController } from './controllers/banner.controller';
+import { DemoPaymentsController } from './controllers/demo-payments.controller';
 import { HealthController } from './controllers/health.controller';
 import { PlansController } from './controllers/mobile-plans.controller';
 import { MobileRechargeController } from './controllers/mobile-recharge.controller';
@@ -67,6 +68,7 @@ import { WebhookController } from './controllers/webhook.controller';
     SearchController,
     AppServicesController,
     WebhookController,
+    DemoPaymentsController,
     MobileRechargeController,
     ServiceOrderController,
     PlansController,

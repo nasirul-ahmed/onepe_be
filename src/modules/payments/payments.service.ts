@@ -15,7 +15,9 @@ import { NotificationJobType } from '@shared/enums/notification-queue.enum';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
+import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { NotValidServerError } from '@shared/errors/server/not-valid.error';
+import { formatPaise } from '@shared/helpers/money';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { Queue } from 'bullmq';
 import { DataSource, Repository } from 'typeorm';
@@ -27,6 +29,24 @@ export interface CreateOrderResponse extends CreateOrderResult {
   gateway?: PaymentGateway;
   paymentSessionId?: string;
 }
+
+/** GET /wallet/topup/... — what the checkout UI polls. */
+export interface TopupStatusView {
+  topupId: string;
+  status: PaymentStatus;
+  /** True once the status can no longer change through a normal webhook (anything but pending). */
+  isTerminal: boolean;
+  /** PAISE. */
+  amount: number;
+  currency: string;
+  gateway: PaymentGateway;
+  gatewayOrderId: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Injectable()
 export class PaymentsService {
   constructor(
@@ -44,12 +64,59 @@ export class PaymentsService {
     return status === PaymentStatus.SUCCESS || status === PaymentStatus.FAILED || status === PaymentStatus.REFUNDED;
   }
 
+  /** Gateway for new top-ups (PAYMENTS_DEFAULT_GATEWAY). */
+  defaultGateway(): PaymentGateway {
+    return this.providerFactory.defaultGateway();
+  }
+
+  /** Owner-scoped lookup of a top-up by its gateway order id; null when missing or not the caller's. */
+  findTopupForUser(gatewayOrderId: string, userId: string): Promise<WalletTopups | null> {
+    return this.walletTopupRepository.findOne({ where: { gatewayOrderId, userId } });
+  }
+
+  /**
+   * Owner-scoped top-up status for the checkout UI to poll. Read-only: the status only ever changes through a
+   * signed webhook. Looks up by top-up id or by gateway order id (Cashfree's return_url only carries the latter).
+   */
+  async getTopupStatus(userId: string, by: { topupId: string } | { gatewayOrderId: string }): Promise<TopupStatusView> {
+    const where =
+      'topupId' in by
+        ? UUID_PATTERN.test(by.topupId) // a non-uuid would make Postgres throw on the uuid column
+          ? { id: by.topupId, userId }
+          : undefined
+        : { gatewayOrderId: by.gatewayOrderId, userId };
+
+    const topup = where ? await this.walletTopupRepository.findOne({ where }) : null;
+
+    // Missing and someone else's look the same.
+    if (!topup) {
+      throw new NotFoundClientError({
+        context: 'PaymentsService.getTopupStatus',
+        code: ErrorCodes.PAYMENT_NOT_FOUND,
+        message: 'Top-up not found',
+      });
+    }
+
+    return {
+      topupId: topup.id,
+      status: topup.status,
+      isTerminal: topup.status !== PaymentStatus.PENDING,
+      amount: Number(topup.amount), // paise
+      currency: topup.currency,
+      gateway: topup.gateway,
+      gatewayOrderId: topup.gatewayOrderId,
+      createdAt: topup.createdAt,
+      updatedAt: topup.updatedAt,
+    };
+  }
+
   async createOrder(createPaymentDto: CreatePayment): Promise<CreateOrderResponse> {
     const provider = this.providerFactory.get(createPaymentDto.gateway);
 
     const result = await provider.createOrder(createPaymentDto);
 
-    const newAmount = typeof result.amount === 'string' ? parseInt(result.amount, 10) : result.amount;
+    // Paise. Every adapter returns the amount it was given (CreatePayment.amount, paise).
+    const newAmount = Number(result.amount);
 
     const payment = await this.walletTopupRepository.save(
       this.walletTopupRepository.create({
@@ -99,7 +166,7 @@ export class PaymentsService {
   ): Promise<void> {
     const provider = this.providerFactory.get(gateway);
 
-    if (!provider.verifyWebhookSignature(signature, rawBody, timestamp)) {
+    if (!provider.verifyWebhookSignature(signature, rawBody, timestamp, idempotencyKey)) {
       this.monitoring.warn('Invalid webhook signature', {
         context: 'PaymentsService.handleWebhook',
         data: { gateway },
@@ -212,10 +279,30 @@ export class PaymentsService {
       return;
     }
 
+    // A webhook may only settle an order its own gateway created. Without this, a validly signed demo webhook
+    // (its secret is a local dev value) could name a Cashfree order id and credit it.
+    if (payment.gateway !== gateway) {
+      this.monitoring.warn('Webhook gateway does not match the order gateway — ignored', {
+        context: 'PaymentsService.processWebhook',
+        data: { paymentId: payment.id, orderGateway: payment.gateway, webhookGateway: gateway },
+      });
+      return;
+    }
+
     if (this.isTerminalStatus(payment.status)) {
       this.monitoring.info('Webhook ignored — payment already in terminal state', {
         context: 'PaymentsService.processWebhookWithLock',
         data: { paymentId: payment.id, status: payment.status },
+      });
+      return;
+    }
+
+    // Not an outcome: the payment is still in flight. Leave the top-up PENDING for a later webhook to settle,
+    // rather than letting the branch below turn "not yet" into a terminal FAILED.
+    if (result.status === PaymentStatus.PENDING) {
+      this.monitoring.info('Webhook reports payment still pending — no state change', {
+        context: 'PaymentsService.processWebhook',
+        data: { paymentId: payment.id, gatewayOrderId: result.gatewayOrderId, gateway },
       });
       return;
     }
@@ -282,8 +369,8 @@ export class PaymentsService {
           category: NotificationCategory.WALLET,
           title: isRefunded ? 'Payment Refunded' : 'Payment Failed',
           content: isRefunded
-            ? `₹${payment.amount} has been refunded to your wallet.`
-            : `Your payment of ₹${payment.amount} could not be processed.`,
+            ? `${formatPaise(payment.amount)} has been refunded to your wallet.`
+            : `Your payment of ${formatPaise(payment.amount)} could not be processed.`,
         } as NotificationPayload,
       });
       return;
@@ -316,7 +403,7 @@ export class PaymentsService {
         channel: NotificationChannel.PUSH,
         category: NotificationCategory.WALLET,
         title: 'Wallet Credited',
-        content: `₹${payment.amount} has been added to your wallet.`,
+        content: `${formatPaise(payment.amount)} has been added to your wallet.`,
       } as NotificationPayload,
     });
 

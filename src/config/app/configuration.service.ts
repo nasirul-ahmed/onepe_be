@@ -23,7 +23,12 @@ export class AppConfigService {
     return this.env === 'production';
   }
 
+  /** OTP_DEV_BYPASS=true. Only honoured in development/test; OTPService refuses to boot otherwise. */
+  get otpDevBypass(): boolean {
+    return !!this.configService.get<boolean>('app.otpDevBypass');
+  }
+
   get frontedBaseURL(): string {
-    return this.configService.get<string>('app.feBaseURL')
+    return this.configService.get<string>('app.feBaseURL');
   }
 }

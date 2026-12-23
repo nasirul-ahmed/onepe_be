@@ -59,11 +59,15 @@ export class ServiceOrderRepository {
   /**
    * Bounded, and skips orders already parked at the retry ceiling — without that filter every sweep
    * would re-pick the same unresolved orders forever.
+   *
+   * Includes PROCESSING: an order is PROCESSING only while the provider call is in flight (provider timeouts
+   * are seconds; the cutoff is 90s). Still PROCESSING after that means the process died mid-call, the outcome
+   * is unknown, and the funds are held. Without this the order would sit there forever with nobody alerted.
    */
   findStaleOrders(before: Date, limit = 50): Promise<ServiceOrder[]> {
     return this.repo
       .createQueryBuilder('o')
-      .where('o.status = :status', { status: ServiceOrderStatus.PENDING })
+      .where('o.status IN (:...statuses)', { statuses: [ServiceOrderStatus.PENDING, ServiceOrderStatus.PROCESSING] })
       .andWhere('o.createdAt < :before', { before })
       .andWhere('o.retryCount < :max', { max: MAX_RETRIES })
       .orderBy('o.createdAt', 'ASC')
