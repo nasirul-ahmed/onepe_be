@@ -30,6 +30,7 @@ export const ErrorMessages: Record<number, string> = {
   [ErrorCodes.INVALID_CREDENTIALS]: 'Invalid login credentials',
   [ErrorCodes.OTP_EXPIRED]: 'OTP has expired',
   [ErrorCodes.OTP_INVALID]: 'Invalid OTP provided',
+  [ErrorCodes.SESSION_NOT_FOUND]: 'Session not found',
   [ErrorCodes.TOO_MANY_OTP_ATTEMPTS]: 'Too many OTP request attempts. Please wait for few minutes before trying again.',
 
   // Banner error messages

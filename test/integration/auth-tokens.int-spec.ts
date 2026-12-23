@@ -2,7 +2,6 @@ import { AppConfigService } from '@configuration/app';
 import { REFRESH_TOKEN_COOKIE } from '@modules/auth/refresh-token-cookie';
 import { DEV_FIXED_OTP, OTPService } from '@modules/auth/services/otp.service';
 import { OTP } from '@modules/database/entities/otp.entity';
-import { User } from '@modules/database/entities/user.entity';
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { ErrorCodes } from '@shared/constants';
 import { OtpType } from '@shared/enums/otp-type.enum';
@@ -93,10 +92,12 @@ describe('Auth: OTP errors and token refresh', () => {
   });
 
   describe('POST /auth/refresh', () => {
-    it('login sets a userId.sessionId refresh cookie', async () => {
+    it('login sets an opaque refresh cookie (Phase A): 256 random bits, nothing readable in it', async () => {
       const { userId, accessToken, refreshCookie } = await loginAs(app);
 
-      expect(refreshCookie).toBe(`${userId}.${claimsOf(accessToken).sessionId}`);
+      expect(refreshCookie).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(refreshCookie).not.toContain(userId);
+      expect(refreshCookie).not.toContain(claimsOf(accessToken).sessionId);
     });
 
     it('works from the cookie alone and returns a token with id, sessionId, role and phone', async () => {
@@ -159,11 +160,16 @@ describe('Auth: OTP errors and token refresh', () => {
       expect(res.json().code).toBe(ErrorCodes.REFRESH_TOKEN_EXPIRED);
     });
 
-    it('rejects a session invalidated by a token-version bump (logout everywhere)', async () => {
-      const { userId, refreshCookie } = await loginAs(app);
-      await dataSourceOf(app).getRepository(User).increment({ id: userId }, 'tokenVersion', 1);
+    it('rejects every session after "log out all devices"', async () => {
+      const phone = uniquePhone();
+      const first = await loginAs(app, phone);
+      const second = await loginAs(app, phone);
 
-      expect((await refresh(refreshCookie)).statusCode).toBe(401);
+      const res = await app.inject({ method: 'POST', url: '/auth/logout-all', headers: authHeader(first.accessToken) });
+
+      expect(res.statusCode).toBe(200);
+      expect((await refresh(first.refreshCookie)).statusCode).toBe(401);
+      expect((await refresh(second.refreshCookie)).statusCode).toBe(401);
     });
   });
 });

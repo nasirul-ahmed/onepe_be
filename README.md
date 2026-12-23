@@ -61,7 +61,7 @@ Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy t
 
 - Node.js, TypeScript, NestJS 10 on Fastify 4; single deployable app, each process serves HTTP and the notification queue worker. Runs as one process (`yarn start:prod`) or a pm2 cluster of 4 (`yarn start:cluster`)
 - PostgreSQL 15 (source of truth) with TypeORM 0.3
-- Redis 7: sessions, cache, locks (Redlock), BullMQ queue
+- Redis 7: cache, locks (Redlock), BullMQ queue; read-only for sessions created before Phase A
 - Payments: Razorpay and Cashfree. Push: Firebase Cloud Messaging
 - Validation: class-validator DTOs; errors are `{ code: 2007, message, errors }` with HTTP 422. API docs: Swagger decorators are present on some controllers
 
@@ -77,7 +77,7 @@ src/shared/                  enums, errors, guards, decorators, pipes, validator
 
 | Module | Responsibility |
 |---|---|
-| `auth`, `jwt`, `session` | OTP login, access/refresh JWTs, Redis-backed sessions per user and device |
+| `auth`, `jwt`, `session` | OTP login, 15-minute access JWTs, rotating opaque refresh tokens, Postgres sessions (`user_sessions`) per user and device |
 | `users` | Profile and user preferences (saved contacts, notification toggles) |
 | `wallet`, `transactions` | Wallet balance, holds, credits, ledger, transaction records |
 | `payments` | Gateway adapters (Cashfree, Razorpay), top-up orders, webhook handling |
@@ -92,16 +92,19 @@ src/shared/                  enums, errors, guards, decorators, pipes, validator
 
 ## API overview
 
-A global guard (`AuthContextGuard`) reads the access token, checks the session still exists and sets the user, but it never rejects a request. A route is only protected when its controller applies `AuthGuard` together with `@IsAuthenticated(true)`. Several routes lack that and are open (see Known gaps), so the Access column below is what the code does today, not what is intended.
+A global guard (`AuthContextGuard`) reads the access token, checks its session is live in Postgres (not revoked or expired) and sets the user, but it never rejects a request. A route is only protected when its controller applies `AuthGuard` together with `@IsAuthenticated(true)`. Several routes lack that and are open (see Known gaps), so the Access column below is what the code does today, not what is intended.
 
 **Auth** (`/auth`)
 
 | Route | Access | Purpose |
 |---|---|---|
 | `POST /auth/request-otp` | Public | Create an OTP for a phone number (creating the user if new). Returns the OTP in the response |
-| `POST /auth/verify-mobile-otp` | Public | Verify the OTP; returns an access token and sets the refresh token as an httpOnly cookie |
-| `POST /auth/refresh` | Cookie | Issue new tokens |
-| `POST /auth/logout` | Auth | End the session |
+| `POST /auth/verify-mobile-otp` | Public | Verify the OTP; returns an access token. Web: refresh token in an httpOnly cookie. Native (`X-Client-Platform: android\|ios`): refresh token in the body |
+| `POST /auth/refresh` | Cookie (web) / body (native) | Rotate: new access token and new refresh token; the old one stops working |
+| `POST /auth/logout` | Auth | End this session |
+| `POST /auth/logout-all` | Auth | End every session of the user |
+| `GET /auth/sessions` | Auth | The user's signed-in devices |
+| `DELETE /auth/sessions/:id` | Auth | Sign out one of the user's devices |
 
 **User** (`/user`, auth)
 
@@ -147,7 +150,7 @@ A global guard (`AuthContextGuard`) reads the access token, checks the session s
 ## Core flows
 
 ### Login
-Request OTP (6 digits, valid 5 minutes for login) then verify. On success the API returns a short-lived access token and sets a refresh token cookie (7 days). Sessions live in Redis and can be revoked per session or for all of a user's devices.
+Request OTP (6 digits, valid 5 minutes for login) then verify. On success the API returns a 15-minute access token and a refresh token: an httpOnly cookie on the web, the response body for the native apps. Sessions live in Postgres (`user_sessions`), slide 90 days from last use (1-year cap), rotate the refresh token on every refresh, and revoke the whole session if an old token is reused. They can be ended one at a time, from the device list, or all at once. Details and how to test: [docs/phase-a-sessions.md](../docs/phase-a-sessions.md).
 
 ### Wallet top-up
 1. Client calls `topup-initiate`; the server writes a PENDING top-up record, then creates the gateway order.

@@ -1,3 +1,4 @@
+import { SessionRevokeReason } from '@modules/database/entities/user-session.entity';
 import { MonitoringService } from '@monitoring';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -66,7 +67,7 @@ export class UsersService {
 
     // Auth trusts any live session (AuthContextGuard), so blocking a user must end their sessions.
     if (status === UserStatus.SUSPENDED || status === UserStatus.INACTIVE) {
-      await this.sessionService.revokeAll(userId);
+      await this.sessionService.revokeAll(userId, SessionRevokeReason.USER_BLOCKED);
     }
 
     return saved;

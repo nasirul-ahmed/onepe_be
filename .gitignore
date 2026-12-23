@@ -2,7 +2,6 @@
 /dist
 /node_modules
 /build
-CLAUDE.md
 .github/prompts
 docker-compose.scale.yml.example
 nginx.conf.example

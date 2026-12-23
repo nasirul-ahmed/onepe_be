@@ -36,7 +36,7 @@ export const TEST_ENV: Record<string, string> = {
 
   JWT_SECRET: 'integration-test-jwt-secret',
   JWT_REFRESH_SECRET: 'integration-test-refresh-secret',
-  JWT_VALIDITY: '60m',
+  JWT_VALIDITY: '15m',
   JWT_REFRESH_VALIDITY: '7d',
   DISABLE_DUPLICATE_JWT_CHECK: 'false', // env-var's asBool() rejects an empty string
   COOKIE_DOMAIN: '',

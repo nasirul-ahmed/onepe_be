@@ -50,6 +50,7 @@ export const ErrorCodes = {
   OTP_EXPIRED: 6006,
   OTP_INVALID: 6007,
   TOO_MANY_OTP_ATTEMPTS: 6008,
+  SESSION_NOT_FOUND: 6009,
 
   // Banner Error Codes
   BANNER_NOT_FOUND: 7000,

@@ -4,6 +4,12 @@ import { AuthUser } from '@shared/interfaces/AuthUser';
 import { createSecretKey, KeyObject } from 'crypto';
 import { sign, TokenExpiredError, verify } from 'jsonwebtoken';
 
+/**
+ * Audience of user-app access tokens. The CMS (Phase B) will sign `aud: cms`, so a token for one can never be used
+ * on the other. Tokens issued before this claim existed fail verification; the client then refreshes.
+ */
+export const APP_AUDIENCE = 'app';
+
 @Injectable()
 export class JWTService {
   /**
@@ -19,7 +25,7 @@ export class JWTService {
   }
 
   public generateToken(data: any, expiresIn: any = this.jwtConfigService.validity): string {
-    return sign(data, this.accessKey, { expiresIn });
+    return sign(data, this.accessKey, { expiresIn, audience: APP_AUDIENCE });
   }
 
   public generateRefreshToken(data: AuthUser, expiresIn: any = this.jwtConfigService.validity): string {
@@ -27,8 +33,10 @@ export class JWTService {
   }
 
   public async verifyJwt(token: string, key: KeyObject = this.accessKey): Promise<AuthUser> {
+    // Only access tokens carry an audience; refresh JWTs (unused since Phase A) are verified without one.
+    const options = key === this.accessKey ? { audience: APP_AUDIENCE } : {};
     return new Promise<AuthUser>((resolve, reject) => {
-      verify(token, key, (err, decoded) => {
+      verify(token, key, options, (err, decoded) => {
         if (err) {
           reject(
             err instanceof TokenExpiredError

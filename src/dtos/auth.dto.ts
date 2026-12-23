@@ -33,7 +33,7 @@ export class VerifyOtpDto {
 
 /** POST /auth/refresh. Web clients send nothing (the httpOnly cookie is used); native clients may send the token. */
 export class RefreshTokenDto {
-  @ApiProperty({ required: false, description: 'Refresh token (userId.sessionId) for clients without cookies' })
+  @ApiProperty({ required: false, description: 'Refresh token, for native clients (X-Client-Platform: android|ios) that cannot hold cookies' })
   @IsString()
   @IsOptional()
   refreshToken?: string;

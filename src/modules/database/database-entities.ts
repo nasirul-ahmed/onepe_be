@@ -12,6 +12,7 @@ import { UserDevice } from './entities/user-devices.entity';
 import { UserPreference } from './entities/user-preferences.entity';
 import { User } from './entities/user.entity';
 import { WalletLedger } from './entities/wallet-ledger.entity';
+import { UserSession } from './entities/user-session.entity';
 import { WalletTopups } from './entities/wallet-topups.entity';
 import { Wallet } from './entities/wallet.entity';
 
@@ -29,6 +30,7 @@ export const DATABASE_ENTITIES = [
   UserDevice,
   Notification,
   WalletTopups,
+  UserSession,
   Banner,
   SearchItem,
   AppService,

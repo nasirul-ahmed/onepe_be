@@ -71,7 +71,7 @@ export class OTPService {
       },
       order: { createdAt: 'DESC' },
     });
-    
+
     // Client errors, never 401: the frontend treats any 401 as "refresh the access token".
     if (!otpRecord) {
       throw this.otpError('Invalid OTP', ErrorCodes.OTP_INVALID);

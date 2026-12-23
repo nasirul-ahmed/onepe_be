@@ -1,4 +1,5 @@
 import { ASYNC_STORAGE, asyncLocalStorage } from '@core/async-storage';
+import { SessionRevokeReason } from '@modules/database/entities/user-session.entity';
 import { User } from '@modules/database/entities/user.entity';
 import { JWTService } from '@modules/jwt/jwt.service';
 import { SessionService } from '@modules/session/session.service';
@@ -15,19 +16,17 @@ import { UserRole, UserStatus } from '@shared/enums/user-enums';
 import { NotAuthenticatedClientError } from '@shared/errors/client/not-authenticated.error';
 import { NotFoundClientError } from '@shared/errors/client/not-found.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
-import { generateUUid } from '@shared/helpers/utils';
 import { AuthUser } from '@shared/interfaces/AuthUser';
-import { ISession } from '@shared/interfaces/ISession';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { Queue } from 'bullmq';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
-import { composeRefreshToken, parseRefreshToken } from './refresh-token';
+import { ClientInfo } from './client-info';
+import { parseRefreshToken } from './refresh-token';
 import { OTPService } from './services/otp.service';
 
 @Injectable()
 export class AuthService {
-  private readonly SESSION_TTL = 30 * 24 * 60 * 60; // 30 days in seconds
   constructor(
     private readonly monitor: MonitoringService,
     private readonly usersService: UsersService,
@@ -82,7 +81,7 @@ export class AuthService {
     }
   }
 
-  async verifyMobileOTP(verifyData: { phone: string; otp: string; type: OtpType }) {
+  async verifyMobileOTP(verifyData: { phone: string; otp: string; type: OtpType }, client: ClientInfo) {
     const { phone, otp, type } = verifyData;
 
     const isValid = await this.otpService.verifyOTP(phone, otp, type);
@@ -106,14 +105,14 @@ export class AuthService {
     }
 
     const { fingerprint, ...meta } = asyncLocalStorage.getStore()?.get(ASYNC_STORAGE);
+    const deviceId = client.deviceId ?? fingerprint ?? null;
 
-    const existingSessions: ISession[] = await this.sessionService.getAllActiveSessions(user.id);
-    const knownDevices = existingSessions.filter((s) => s.deviceInfo.fingerprint === fingerprint);
+    const existingSessions = await this.sessionService.listActive(user.id);
+    const isNewDevice = existingSessions.length > 0 && !existingSessions.some((s) => s.deviceId === deviceId);
 
-    const isNewDevice = knownDevices.length === 0;
-
-    if (isNewDevice && existingSessions.length > 0) {
-      // notify user's about suspicious activity on their acc
+    if (isNewDevice) {
+      // Phase A decision: alert the user, but keep their other sessions. They can end them from the device list or
+      // with "log out all devices"; signing every phone out on each web login doesn't fit months-long sessions.
       await this.notificationQueue.add('single-notification', {
         type: NotificationJobType.SINGLE,
         payload: {
@@ -121,42 +120,28 @@ export class AuthService {
           channel: NotificationChannel.PUSH,
           category: NotificationCategory.SECURITY,
           title: 'New Device Login Detected',
-          content: `Your account was accessed from a new ${meta.platform} device. If this wasn't you, please secure your account immediately.`,
+          content: `Your account was accessed from a new ${client.native ? client.platform : 'web'} device. If this wasn't you, log out all devices from your profile.`,
           metadata: {
             method: 'mobile_login',
             requestId: meta.requestId,
             deviceFingerprint: fingerprint,
-            devicePlatform: meta.platform,
+            devicePlatform: client.platform,
             ip: meta.ip,
             timestamp: new Date().toISOString(),
           },
         } as NotificationPayload,
       });
 
-      this.monitor.warn(`New device login for user ${user.id}: ${fingerprint}`);
-
-      // For Security purpose: Revoking all existing sessions on new device
-      await this.sessionService.revokeAll(user.id);
+      this.monitor.warn(`New device login for user ${user.id} (${client.platform})`);
     }
 
-    const sessionId = generateUUid();
-
-    const sessionData: ISession = {
+    const { session, refreshToken } = await this.sessionService.create({
       userId: user.id,
-      sessionId,
-      role: user.role,
-      phone: user.phone,
-      tokenVersion: user.tokenVersion,
-      createdAt: Date.now(),
-      deviceInfo: {
-        ip: meta.ip,
-        platform: meta.platform,
-        fingerprint: fingerprint,
-        userAgent: meta.userAgent?.substring(0, 200),
-      },
-    };
-
-    await this.sessionService.create(sessionData, this.SESSION_TTL);
+      platform: client.platform,
+      deviceId,
+      deviceName: client.deviceName,
+      appVersion: client.appVersion,
+    });
 
     if (user.status === UserStatus.PENDING_VERIFICATION) {
       await this.usersService.updateStatus(user.id, UserStatus.ACTIVE);
@@ -164,17 +149,9 @@ export class AuthService {
 
     await this.usersService.updateLastActivity(user.id);
 
-    const payload: AuthUser = {
-      id: user.id,
-      sessionId,
-      role: user.role,
-      phone: user.phone,
-      isAdmin: user.role === UserRole.CMS,
-    };
-
     return {
-      access_token: this.jwtService.generateToken(payload),
-      refresh_token: composeRefreshToken(user.id, sessionId),
+      access_token: this.accessToken(user, session.id),
+      refresh_token: refreshToken,
       user: {
         id: user.id,
         email: user.email,
@@ -187,39 +164,86 @@ export class AuthService {
   }
 
   /**
-   * Issues a new access token for a live session. The refresh token (`userId.sessionId`) is all that is needed.
-   * Every failure is a 401 with one code, so a caller learns nothing about which check failed.
+   * Rotates the refresh token: returns a new access token and a new refresh token, and the presented one stops working
+   * (after a short grace window). Every failure is a 401 with one code, so a caller learns nothing about which check
+   * failed.
    */
-  async refreshToken(refreshToken: string) {
-    const parsed = parseRefreshToken(refreshToken);
-    const session = parsed ? await this.sessionService.get(parsed.userId, parsed.sessionId) : null;
+  async refreshToken(refreshToken: string, client: ClientInfo) {
+    if (parseRefreshToken(refreshToken)) return this.upgradeLegacySession(refreshToken, client);
 
-    if (!parsed || !session || session.userId !== parsed.userId || session.sessionId !== parsed.sessionId) {
+    const rotated = await this.sessionService.rotate(refreshToken);
+    if (!('session' in rotated)) {
+      if (rotated.reason === 'reuse_detected') {
+        this.monitor.warn('Refresh token reused after rotation — session revoked', { context: 'AuthService' });
+      }
       throw this.refreshRejected('Session expired or revoked');
     }
 
-    const user = await this.userRepository.findOne({
-      where: { id: session.userId },
-      select: ['id', 'tokenVersion', 'role', 'phone'],
-    });
-
-    if (!user || user.tokenVersion !== session.tokenVersion) {
-      await this.sessionService.revoke(session.userId, session.sessionId);
+    const user = await this.activeUser(rotated.session.userId);
+    if (!user) {
+      await this.sessionService.revoke(rotated.session.userId, rotated.session.id, SessionRevokeReason.USER_BLOCKED);
       throw this.refreshRejected('Session invalidated');
     }
 
-    const newPayload: AuthUser = {
+    return { access_token: this.accessToken(user, rotated.session.id), refresh_token: rotated.refreshToken };
+  }
+
+  /**
+   * A2/A5: a pre-Phase-A `userId.sessionId` token whose Redis session is still live becomes a Postgres session with the
+   * same id (so the caller's current access token keeps working), and the Redis session is deleted.
+   */
+  private async upgradeLegacySession(refreshToken: string, client: ClientInfo) {
+    const parsed = parseRefreshToken(refreshToken)!;
+    const legacy = await this.sessionService.getLegacy(parsed.userId, parsed.sessionId);
+    if (!legacy || legacy.userId !== parsed.userId || legacy.sessionId !== parsed.sessionId) {
+      throw this.refreshRejected('Session expired or revoked');
+    }
+
+    const user = await this.activeUser(legacy.userId);
+    if (!user || user.tokenVersion !== legacy.tokenVersion) {
+      await this.sessionService.deleteLegacy(legacy.userId, legacy.sessionId);
+      throw this.refreshRejected('Session invalidated');
+    }
+
+    // Delete first: of two concurrent upgrades only one can then find the Redis session... and the insert's primary
+    // key stops the other if both read it before the delete.
+    await this.sessionService.deleteLegacy(legacy.userId, legacy.sessionId);
+    let created: Awaited<ReturnType<SessionService['create']>>;
+    try {
+      created = await this.sessionService.create({
+        id: legacy.sessionId,
+        userId: legacy.userId,
+        platform: client.platform,
+        deviceId: client.deviceId ?? legacy.deviceInfo?.fingerprint ?? null,
+        deviceName: client.deviceName,
+        appVersion: client.appVersion,
+      });
+    } catch {
+      throw this.refreshRejected('Session expired or revoked');
+    }
+
+    return { access_token: this.accessToken(user, created.session.id), refresh_token: created.refreshToken };
+  }
+
+  /** The user, if they may still hold a session (not suspended or deactivated). */
+  private async activeUser(userId: string) {
+    const user = await this.userRepository.findOne({
+      where: { id: userId },
+      select: ['id', 'tokenVersion', 'role', 'phone', 'status'],
+    });
+    if (!user || user.status === UserStatus.SUSPENDED || user.status === UserStatus.INACTIVE) return null;
+    return user;
+  }
+
+  private accessToken(user: Pick<User, 'id' | 'role' | 'phone'>, sessionId: string): string {
+    const payload: AuthUser = {
       id: user.id,
-      sessionId: session.sessionId,
+      sessionId,
       role: user.role,
       phone: user.phone,
       isAdmin: user.role === UserRole.CMS,
     };
-
-    return {
-      access_token: this.jwtService.generateToken(newPayload),
-      refresh_token: composeRefreshToken(user.id, session.sessionId),
-    };
+    return this.jwtService.generateToken(payload);
   }
 
   private refreshRejected(message: string): NotAuthenticatedClientError {
@@ -231,12 +255,39 @@ export class AuthService {
   }
 
   async logout(userId: string, sessionId: string) {
-    await this.sessionService.revoke(userId, sessionId);
+    await this.sessionService.revoke(userId, sessionId, SessionRevokeReason.LOGOUT);
     this.monitor.info(`User ${userId} logged out`);
   }
 
   async logoutAllDevices(userId: string) {
-    await this.userRepository.increment({ id: userId }, 'tokenVersion', 1);
-    await this.sessionService.revokeAll(userId);
+    await this.userRepository.increment({ id: userId }, 'tokenVersion', 1); // also ends any legacy Redis session
+    await this.sessionService.revokeAll(userId, SessionRevokeReason.LOGOUT_ALL);
+  }
+
+  /** The device list. Nothing secret: no token hashes. */
+  async listSessions(userId: string, currentSessionId: string) {
+    const sessions = await this.sessionService.listActive(userId);
+    return sessions.map((s) => ({
+      id: s.id,
+      platform: s.platform,
+      deviceName: s.deviceName,
+      appVersion: s.appVersion,
+      createdAt: s.createdAt,
+      lastUsedAt: s.lastUsedAt,
+      current: s.id === currentSessionId,
+    }));
+  }
+
+  /** Signs out one of the caller's own sessions (another device, or this one). */
+  async revokeSession(userId: string, sessionId: string) {
+    const revoked = await this.sessionService.revoke(userId, sessionId, SessionRevokeReason.REMOTE);
+    if (!revoked) {
+      // Someone else's session and a missing one look the same.
+      throw new NotFoundClientError({
+        context: 'AuthService.revokeSession',
+        message: 'Session not found',
+        code: ErrorCodes.SESSION_NOT_FOUND,
+      });
+    }
   }
 }

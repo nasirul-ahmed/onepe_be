@@ -8,7 +8,8 @@ export const getJWTConfigFromEnv = (): IJWTConfigOptions => {
     // rather than silently sign every token with a value that is committed to the repository.
     secret: env.get('JWT_SECRET').required().asString(),
     refreshSecret: env.get('JWT_REFRESH_SECRET').required().asString(),
-    validity: env.get('JWT_VALIDITY').default('60m').asString(),
+    // 15 min (Phase A): short, because sessions now last months and the access token is the part a client exposes.
+    validity: env.get('JWT_VALIDITY').default('15m').asString(),
     refreshValidity: env.get('JWT_REFRESH_VALIDITY').default('7d').asString(),
     disableDupCheck: env.get('DISABLE_DUPLICATE_JWT_CHECK').asBool(),
   };

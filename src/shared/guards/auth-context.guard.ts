@@ -19,8 +19,9 @@ interface AuthContextRequest {
  * Runs as a guard, not a Nest middleware, because under Fastify middleware receives the raw Node
  * request, so anything it sets is invisible to guards and controllers.
  *
- * A session that exists in Redis is valid. Revocation deletes sessions: logout removes one,
- * logoutAllDevices and a suspended/inactive status change remove all of a user's sessions.
+ * A token is honoured only while its session (`user_sessions`, by primary key) is live: not revoked and not past its
+ * sliding expiry. Logout, "log out all devices", remote sign-out, refresh-token reuse and a suspended/inactive status
+ * all revoke sessions, so they take effect on the next request, not when the 15-minute access token runs out.
  */
 @Injectable()
 export class AuthContextGuard implements CanActivate {
@@ -37,9 +38,7 @@ export class AuthContextGuard implements CanActivate {
 
     try {
       const payload = await this.jwtService.verifyJwt(token);
-      const session = await this.sessionService.get(payload.id, payload.sessionId);
-
-      if (!session) {
+      if (!(await this.sessionService.isActive(payload.id, payload.sessionId))) {
         req.authError = new NotAuthenticatedClientError({
           context: this,
           message: 'Session has been revoked or expired.',
