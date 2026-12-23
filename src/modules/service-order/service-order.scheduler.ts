@@ -50,6 +50,19 @@ export class ServiceOrderScheduler {
   @Cron(CronExpression.EVERY_MINUTE)
   async expireStaleOrders(): Promise<void> {
     const before = new Date(Date.now() - EXPIRY_MS);
+
+    // Saved but never claimed (crash or lost event between commit and processing): never reached a provider, so
+    // the money goes back. Claimed orders are below: they did reach a provider and must be asked first.
+    const unclaimed = await this.orderRepo.findUnclaimedOrders(EXPIRY_MS, SWEEP_BATCH);
+    if (unclaimed.length > 0) {
+      this.monitor.warn(`Failing ${unclaimed.length} orders that were never processed`);
+      this.reportFailures(
+        'unclaimed',
+        unclaimed,
+        await Promise.allSettled(unclaimed.map((order) => this.failUnclaimedOne(order.id))),
+      );
+    }
+
     const stale = await this.orderRepo.findStaleOrders(before, SWEEP_BATCH);
 
     if (stale.length === 0) return;
@@ -73,6 +86,16 @@ export class ServiceOrderScheduler {
         });
       }
     });
+  }
+
+  private async failUnclaimedOne(orderId: string): Promise<void> {
+    const lock = await this.acquireOrderLock(orderId);
+    if (!lock) return;
+    try {
+      await this.processor.failUnclaimed(orderId, 'Not processed in time — no recharge was attempted, money returned');
+    } finally {
+      await this.redlock.unlock(lock);
+    }
   }
 
   private async resolveStaleOne(orderId: string): Promise<void> {

@@ -181,6 +181,42 @@ export class ServiceOrderProcessor {
     this.monitor.info(`${order.serviceType} Order ${orderId} ${target}`);
   }
 
+  /**
+   * Releases the hold of an order that was never claimed and marks it FAILED, in one transaction. Safe because the
+   * claim (INITIATED → PROCESSING) is committed before any provider call: an order still INITIATED has never
+   * reached a provider. The order update is conditional on INITIATED, so if `handle()` claims it at the same moment,
+   * the release rolls back and the claimed order keeps its hold. Returns true when the order was failed here.
+   */
+  async failUnclaimed(orderId: string, reason: string): Promise<boolean> {
+    const order = await this.orderRepo.findById(orderId);
+    if (!order || order.status !== ServiceOrderStatus.INITIATED) return false;
+
+    const claimedMeanwhile = new Error('claimed meanwhile');
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        await this.walletService.releaseHold(order.transactionId, reason, manager);
+        const moved = await this.orderRepo.transition(
+          orderId,
+          [ServiceOrderStatus.INITIATED],
+          { status: ServiceOrderStatus.FAILED, failureReason: reason },
+          manager,
+        );
+        if (!moved) throw claimedMeanwhile;
+      });
+    } catch (error) {
+      if (error === claimedMeanwhile) return false;
+      if (!needsReconciliation(error)) throw error;
+      await this.parkConflict(orderId, ServiceOrderStatus.FAILED, (error as { code: number }).code);
+      return false;
+    }
+
+    this.monitor.warn(`${order.serviceType} Order ${orderId} was never processed; hold released, order FAILED`, {
+      context: ServiceOrderProcessor.name,
+      data: { orderId },
+    });
+    return true;
+  }
+
   /** Same parking marker as the scheduler uses (retryCount at the ceiling), so no cron touches it again. */
   private async parkConflict(orderId: string, attempted: ServiceOrderStatus, code: number): Promise<void> {
     const reason =

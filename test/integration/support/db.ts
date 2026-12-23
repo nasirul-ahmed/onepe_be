@@ -37,25 +37,35 @@ export async function truncateAllTables(app: INestApplication): Promise<void> {
  * adds `keyPrefix` to DEL arguments but not to SCAN results.
  */
 export async function clearRedisState(): Promise<void> {
-  const redis = new Redis({
-    host: TEST_ENV.REDIS_HOST,
-    port: Number(TEST_ENV.REDIS_PORT),
-    password: TEST_ENV.REDIS_PASSWORD || undefined,
-    db: Number(TEST_ENV.REDIS_DB),
-  });
-  try {
-    const prefix = TEST_ENV.REDIS_KEY_PREFIX;
-    // plans:* is the read-through plan cache (PlansService); left alone it would hide DB changes between tests.
-    for (const pattern of [`${prefix}rate_limit:*`, `${prefix}otp_rate:*`, `${prefix}session:*`, `${prefix}plans:*`]) {
-      let cursor = '0';
-      do {
-        const [next, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 500);
-        cursor = next;
-        if (keys.length) await redis.del(...keys);
-      } while (cursor !== '0');
+  const prefix = TEST_ENV.REDIS_KEY_PREFIX;
+  // The app's cache/session/rate-limit client ignores REDIS_DB and always writes to DB 0 (M12.16), so those keys
+  // are cleared there too. Only with a non-empty prefix: an empty one would match the dev app's keys in DB 0.
+  const dbs = [...new Set([Number(TEST_ENV.REDIS_DB), ...(prefix ? [0] : [])])];
+  for (const db of dbs) {
+    const redis = new Redis({
+      host: TEST_ENV.REDIS_HOST,
+      port: Number(TEST_ENV.REDIS_PORT),
+      password: TEST_ENV.REDIS_PASSWORD || undefined,
+      db,
+    });
+    try {
+      // plans:* is the read-through plan cache (PlansService); left alone it would hide DB changes between tests.
+      for (const pattern of [
+        `${prefix}rate_limit:*`,
+        `${prefix}otp_rate:*`,
+        `${prefix}session:*`,
+        `${prefix}plans:*`,
+      ]) {
+        let cursor = '0';
+        do {
+          const [next, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 500);
+          cursor = next;
+          if (keys.length) await redis.del(...keys);
+        } while (cursor !== '0');
+      }
+    } finally {
+      redis.disconnect();
     }
-  } finally {
-    redis.disconnect();
   }
 }
 

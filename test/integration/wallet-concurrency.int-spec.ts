@@ -25,7 +25,7 @@ import {
   truncateAllTables,
   uniquePhone,
 } from './support/db';
-import { initiateRecharge, makeDueForPoll, readOrder, seededPlan, waitForOrder } from './support/recharge';
+import { ageOrder, initiateRecharge, makeDueForPoll, readOrder, seededPlan, waitForOrder } from './support/recharge';
 
 const PLAN_RUPEES = 239;
 const PLAN_PAISE = 23_900;
@@ -533,5 +533,83 @@ describe('Wallet money operations under concurrency (M9)', () => {
     await expect(wallets.releaseHold('frozen_release', 'failed')).resolves.toMatchObject({ applied: true });
     await expect(reserve(userId, 'frozen_new')).rejects.toMatchObject({ code: ErrorCodes.WALLET_NOT_ACTIVE });
     await expectWalletInvariants(walletId);
+  });
+  describe('orders that were never processed (M9.9)', () => {
+    /** Starts a recharge whose processing dies before the claim (as a crash or a lost event would). */
+    async function unclaimedOrder() {
+      const { userId, accessToken } = await loginAs(app);
+      await credit(userId, 100_000, `seed_${userId}`);
+      jest.spyOn(app.get(ProviderFactory), 'resolve').mockImplementationOnce(() => {
+        throw new Error('process died before claiming');
+      });
+      const res = await initiateRecharge(app, accessToken, {
+        mobileNumber: '9876543211',
+        plan: await seededPlan(app, PLAN_RUPEES),
+      });
+      expect(res.statusCode).toBe(201);
+      const { orderId } = res.json();
+      await sleep(300); // let the failed handler run
+      expect((await readOrder(app, orderId)).status).toBe(ServiceOrderStatus.INITIATED);
+      return { userId, orderId };
+    }
+
+    it('after 90 s the hold is released and the order FAILED, without calling the provider', async () => {
+      const { userId, orderId } = await unclaimedOrder();
+      const processRequest = jest.spyOn(app.get(DemoProvider), 'processRequest');
+      expect(Number((await readWallet(app, userId)).heldBalance)).toBe(PLAN_PAISE);
+
+      await ageOrder(app, orderId);
+      await app.get(ServiceOrderScheduler).expireStaleOrders();
+
+      const order = await readOrder(app, orderId);
+      expect(order.status).toBe(ServiceOrderStatus.FAILED);
+      expect(order.failureReason).toMatch(/money returned/);
+      const wallet = await readWallet(app, userId);
+      expect({ balance: Number(wallet.balance), held: Number(wallet.heldBalance) }).toEqual({
+        balance: 100_000,
+        held: 0,
+      });
+      const [txn] = (await transactionsFor(app, userId)).filter((t) => t.reference === orderId);
+      expect(txn.status).toBe(TransactionStatus.FAILED);
+      expect(processRequest).not.toHaveBeenCalled();
+      await expectWalletInvariants(wallet.id);
+    });
+
+    it('a recent unclaimed order is left alone', async () => {
+      const { userId, orderId } = await unclaimedOrder();
+
+      await app.get(ServiceOrderScheduler).expireStaleOrders();
+
+      expect((await readOrder(app, orderId)).status).toBe(ServiceOrderStatus.INITIATED);
+      expect(Number((await readWallet(app, userId)).heldBalance)).toBe(PLAN_PAISE);
+    });
+
+    it('the sweep racing a late claim ends one way only: failed and refunded, or processed and charged', async () => {
+      const results: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        const { userId, orderId } = await unclaimedOrder();
+        const processRequest = jest.spyOn(app.get(DemoProvider), 'processRequest');
+        const processor = app.get(ServiceOrderProcessor);
+
+        await Promise.allSettled([processor.failUnclaimed(orderId, 'swept'), processor.handle({ orderId })]);
+        const order = await waitForOrder(app, orderId, (o) =>
+          [ServiceOrderStatus.FAILED, ServiceOrderStatus.SUCCESS].includes(o.status),
+        );
+        const wallet = await readWallet(app, userId);
+
+        if (order.status === ServiceOrderStatus.FAILED) {
+          expect(processRequest).not.toHaveBeenCalled(); // refunded orders never reached the provider
+          expect(Number(wallet.balance)).toBe(100_000);
+        } else {
+          expect(processRequest).toHaveBeenCalledTimes(1);
+          expect(Number(wallet.balance)).toBe(100_000 - PLAN_PAISE);
+        }
+        expect(Number(wallet.heldBalance)).toBe(0);
+        await expectWalletInvariants(wallet.id);
+        results.push(order.status);
+        processRequest.mockRestore();
+      }
+      expect(results).toHaveLength(5);
+    });
   });
 });

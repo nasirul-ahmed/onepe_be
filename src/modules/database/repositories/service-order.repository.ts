@@ -85,6 +85,25 @@ export class ServiceOrderRepository {
    * are seconds; the cutoff is 90s). Still PROCESSING after that means the process died mid-call, the outcome
    * is unknown, and the funds are held. Without this the order would sit there forever with nobody alerted.
    */
+  /**
+   * INITIATED orders older than `before`: saved with their hold, but never claimed by the processor (it crashed, or
+   * the in-process event was lost). Parked ones (retryCount at the ceiling) are skipped like in findStaleOrders.
+   */
+  findUnclaimedOrders(olderThanMs: number, limit = 50): Promise<ServiceOrder[]> {
+    return (
+      this.repo
+        .createQueryBuilder('o')
+        .where('o.status = :status', { status: ServiceOrderStatus.INITIATED })
+        // Database clock on both sides (createdAt is set by Postgres): an app server whose clock runs ahead must not
+        // fail an order that was created a moment ago.
+        .andWhere(`o.createdAt < now() - make_interval(secs => :secs)`, { secs: olderThanMs / 1000 })
+        .andWhere('o.retryCount < :max', { max: MAX_RETRIES })
+        .orderBy('o.createdAt', 'ASC')
+        .limit(limit)
+        .getMany()
+    );
+  }
+
   findStaleOrders(before: Date, limit = 50): Promise<ServiceOrder[]> {
     return this.repo
       .createQueryBuilder('o')
