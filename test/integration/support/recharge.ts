@@ -25,7 +25,8 @@ export async function initiateRecharge(
   app: NestFastifyApplication,
   accessToken: string,
   input: { mobileNumber: string; plan: MobilePlan },
-) {
+  // Explicit type: the inferred one points into a nested light-my-request copy, which tsc can't name (TS2742).
+): ReturnType<NestFastifyApplication['inject']> {
   return app.inject({
     method: 'POST',
     url: '/services/mobile-recharge/initiate',

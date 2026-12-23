@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ErrorCodes } from '@shared/constants/error-codes';
+import { ErrorMessages } from '@shared/constants/error-messages';
+import { NotValidServerError } from '@shared/errors/server/not-valid.error';
 import { EntityManager, Repository } from 'typeorm';
 import { LedgerEntryType, WalletLedger } from '../database/entities/wallet-ledger.entity';
 import { MonitoringService } from '../monitoring';
@@ -12,7 +15,7 @@ import { MonitoringService } from '../monitoring';
  *
  * Key principles:
  * - Entries are NEVER updated or deleted
- * - Each entry is idempotent (checked by idempotencyKey)
+ * - An idempotencyKey can be written once; a second write aborts the caller's transaction
  * - Balance is derived from ledger, not stored directly
  * - Business context (operator, circle, etc.) stored as JSONB metadata
  */
@@ -45,12 +48,7 @@ export class WalletLedgerService {
         where: { idempotencyKey, walletId },
       });
 
-      if (existing) {
-        this.monitor.info('Ledger entry already exists (idempotent)', {
-          data: { walletId, idempotencyKey, type, amount, referenceId },
-        });
-        return existing;
-      }
+      if (existing) throw this.duplicateEntry({ walletId, idempotencyKey, type, amount, referenceId });
     }
 
     const entry = manager.create(WalletLedger, {
@@ -117,12 +115,7 @@ export class WalletLedgerService {
         where: { idempotencyKey, walletId },
       });
 
-      if (existing) {
-        this.monitor.info('Ledger entry already exists (idempotent)', {
-          data: { walletId, idempotencyKey, type, amount, referenceId },
-        });
-        return existing;
-      }
+      if (existing) throw this.duplicateEntry({ walletId, idempotencyKey, type, amount, referenceId });
     }
 
     const entry = repo.create({
@@ -161,6 +154,20 @@ export class WalletLedgerService {
    * @param offset Pagination offset
    * @returns Array of ledger entries (newest first)
    */
+  /**
+   * Every caller writes its ledger entry in the same transaction as the wallet change it records. An entry that
+   * already exists therefore means the operation was applied before, and committing the wallet change again
+   * would leave it unexplained by the ledger. The caller's transaction must roll back.
+   */
+  private duplicateEntry(data: Record<string, unknown>): NotValidServerError {
+    this.monitor.error('Ledger entry already exists for a money operation being applied now', { data });
+    return new NotValidServerError({
+      message: ErrorMessages[ErrorCodes.LEDGER_INVARIANT_VIOLATION],
+      code: ErrorCodes.LEDGER_INVARIANT_VIOLATION,
+      context: data,
+    });
+  }
+
   async getLedgerEntries(walletId: string, limit: number = 100, offset: number = 0): Promise<WalletLedger[]> {
     return this.ledgerRepository.find({
       where: { walletId },

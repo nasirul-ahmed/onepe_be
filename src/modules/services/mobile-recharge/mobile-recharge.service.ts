@@ -11,6 +11,7 @@ import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { rupeesToPaise } from '@shared/helpers/money';
 import { MobileRechargeMetadata } from '@shared/interfaces/ServicesMetadata';
 import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
 import { PlansService } from '../../mobile-plans/plans.service';
 import { WalletService } from '../../wallet/wallet.service';
 import { InitiateRechargeDto } from './dto/initiate-recharge.dto';
@@ -24,6 +25,7 @@ export class MobileRechargeService {
     private readonly plansService: PlansService,
     private readonly eventEmitter: EventEmitter2,
     private readonly orderRepo: ServiceOrderRepository,
+    private readonly dataSource: DataSource,
   ) {}
 
   async initiate(dto: InitiateRechargeDto, userId: string): Promise<{ orderId: string }> {
@@ -61,31 +63,39 @@ export class MobileRechargeService {
       planId: dto.planId,
     };
 
-    const reservedBalace = await this.walletService.reserveBalance({
-      userId,
-      amount: amountInPaise,
-      transactionId: orderId,
-      idempotencyKey: orderId,
-      description: `Mobile recharge for ${dto.mobileNumber}`,
-      metadata: { serviceType: ServiceType.MOBILE_RECHARGE, ...metadata },
+    // The hold and the order commit together or not at all: a hold without an order would keep the money
+    // held with nothing to ever finalize it.
+    await this.dataSource.transaction(async (manager) => {
+      await this.walletService.reserveBalance(
+        {
+          userId,
+          amount: amountInPaise,
+          transactionId: orderId,
+          idempotencyKey: orderId,
+          description: `Mobile recharge for ${dto.mobileNumber}`,
+          metadata: { serviceType: ServiceType.MOBILE_RECHARGE, ...metadata },
+        },
+        manager,
+      );
+
+      await this.orderRepo.create(
+        {
+          id: orderId,
+          userId: userId,
+          transactionId: orderId, // same as wallet reference
+          serviceType: ServiceType.MOBILE_RECHARGE,
+          status: ServiceOrderStatus.INITIATED,
+          targetIdentifier: dto.mobileNumber,
+          amount: amountInRupees, // decimal(10,2) rupees — see the conversion above
+          metadata,
+        },
+        manager,
+      );
     });
 
-    this.monitor.info(`[Balance Reserved] for order: ${orderId} with amount ${amountInPaise} paise`, {
-      data: reservedBalace,
-    });
+    this.monitor.info(`[Balance Reserved] for order: ${orderId} with amount ${amountInPaise} paise`);
 
-    await this.orderRepo.create({
-      id: orderId,
-      userId: userId,
-      transactionId: orderId, // same as wallet reference
-      serviceType: ServiceType.MOBILE_RECHARGE,
-      status: ServiceOrderStatus.INITIATED,
-      targetIdentifier: dto.mobileNumber,
-      amount: amountInRupees, // decimal(10,2) rupees — see the conversion above
-      metadata,
-    });
-
-    // Fire and forget — HTTP response returns immediately
+    // Fire and forget — HTTP response returns immediately. Emitted only after the commit above.
     this.eventEmitter.emit(SERVICE_ORDER_PROCESS_EVENT, { orderId });
 
     return { orderId };

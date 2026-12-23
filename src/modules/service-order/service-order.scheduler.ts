@@ -1,10 +1,10 @@
-import { ServiceOrderStatus } from '@modules/database/entities/service-order.entity';
+import { ServiceOrder, ServiceOrderStatus } from '@modules/database/entities/service-order.entity';
 import { MAX_RETRIES, ServiceOrderRepository } from '@modules/database/repositories/service-order.repository';
 import { RedlockClient } from '@modules/redlock/redlock.client';
 import { MonitoringService } from '@monitoring';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { ProviderStatus } from '../provider/interfaces/provider.interface';
+import { IServiceProvider, ProviderStatus } from '../provider/interfaces/provider.interface';
 import { ProviderFactory } from '../provider/provider.factory';
 import { ServiceOrderProcessor } from './service-order.processor';
 
@@ -88,7 +88,7 @@ export class ServiceOrderScheduler {
       // Re-read under the lock: another cron or instance may have finalized or parked it since the sweep query.
       if (!order || !OPEN_STATUSES.includes(order.status) || order.retryCount >= MAX_RETRIES) return;
 
-      const status = await this.queryProviderStatus(order.id, order.providerReferenceId, order.metadata?.operatorId);
+      const status = await this.queryProviderStatus(order);
 
       if (status?.status === ProviderStatus.SUCCESS) {
         await this.processor.finalizeSuccess(orderId, status.providerReferenceId);
@@ -110,11 +110,13 @@ export class ServiceOrderScheduler {
    * Unknown outcome. The hold stays, the order stays PENDING, and `retryCount` is pushed to the ceiling
    * so neither cron picks it up again. This needs an operator or a reconciliation job to clear.
    */
-  private async parkForVerification(orderId: string, providerUnreachable: boolean): Promise<void> {
-    const reason = providerUnreachable
+  private async parkForVerification(
+    orderId: string,
+    providerUnreachable: boolean,
+    reason = providerUnreachable
       ? 'Provider status unavailable (no reference, or status check failed) — outcome unknown, funds still held'
-      : 'Provider still reports pending after all retries — outcome unknown, funds still held';
-
+      : 'Provider still reports pending after all retries — outcome unknown, funds still held',
+  ): Promise<void> {
     await this.orderRepo.update(orderId, {
       retryCount: MAX_RETRIES,
       failureReason: reason,
@@ -127,15 +129,32 @@ export class ServiceOrderScheduler {
   }
 
   /** Returns null when the provider could not be asked at all (no reference id, or the call threw). */
-  private async queryProviderStatus(orderId: string, providerReferenceId?: string, operatorId?: string) {
-    if (!providerReferenceId) return null;
+  private async queryProviderStatus(order: ServiceOrder) {
+    if (!order.providerReferenceId) return null;
+    const provider = this.statusProviderFor(order);
+    if (!provider) return null;
 
     try {
-      return await this.providerFactory.resolve(operatorId).checkStatus({ orderId, providerReferenceId });
+      return await provider.checkStatus({ orderId: order.id, providerReferenceId: order.providerReferenceId });
     } catch (error) {
-      this.monitor.error(`Status check failed for order ${orderId}`, { context: ServiceOrderScheduler.name, error });
+      this.monitor.error(`Status check failed for order ${order.id}`, { context: ServiceOrderScheduler.name, error });
       return null;
     }
+  }
+
+  /**
+   * The provider that took the order, never a stand-in: null (and the caller parks the order) when it is no longer
+   * registered. Orders created before M9 have no providerId; for those the current leader is the only option.
+   */
+  private statusProviderFor(order: ServiceOrder): IServiceProvider | null {
+    if (!order.providerId) return this.providerFactory.resolve();
+    const provider = this.providerFactory.find(order.providerId);
+    if (!provider) {
+      this.monitor.error(`Order ${order.id}: provider ${order.providerId} is not registered`, {
+        context: ServiceOrderScheduler.name,
+      });
+    }
+    return provider ?? null;
   }
 
   private async acquireOrderLock(orderId: string) {
@@ -166,7 +185,15 @@ export class ServiceOrderScheduler {
         return;
       }
 
-      const provider = this.providerFactory.resolve(order.metadata?.operatorId);
+      const provider = this.statusProviderFor(order);
+      if (!provider) {
+        await this.parkForVerification(
+          orderId,
+          true,
+          `Provider ${order.providerId} that took this order is not registered — outcome unknown, funds still held`,
+        );
+        return;
+      }
 
       const response = await provider.checkStatus({
         orderId: order.id,

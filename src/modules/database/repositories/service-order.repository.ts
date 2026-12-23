@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { ServiceOrder, ServiceOrderStatus } from '../entities/service-order.entity';
 
 /**
@@ -13,8 +13,29 @@ export const MAX_RETRIES = 3;
 export class ServiceOrderRepository {
   constructor(@InjectRepository(ServiceOrder) private readonly repo: Repository<ServiceOrder>) {}
 
-  create(data: Partial<ServiceOrder>): Promise<ServiceOrder> {
-    return this.repo.save(this.repo.create(data));
+  /** Pass `manager` to insert inside the caller's transaction (recharge initiation inserts it with the hold). */
+  create(data: Partial<ServiceOrder>, manager?: EntityManager): Promise<ServiceOrder> {
+    const repo = manager ? manager.getRepository(ServiceOrder) : this.repo;
+    return repo.save(repo.create(data));
+  }
+
+  /**
+   * Moves an order to a new status only if it is still in one of `from`, in one statement. Returns false when
+   * another worker got there first, so two processors or crons can never both act on the same order.
+   */
+  async transition(
+    id: string,
+    from: readonly ServiceOrderStatus[],
+    data: Partial<ServiceOrder> & { status: ServiceOrderStatus },
+    manager?: EntityManager,
+  ): Promise<boolean> {
+    const result = await (manager ? manager.getRepository(ServiceOrder) : this.repo)
+      .createQueryBuilder()
+      .update(ServiceOrder)
+      .set(data)
+      .where('id = :id AND status IN (:...from)', { id, from })
+      .execute();
+    return result.affected === 1;
   }
 
   findById(id: string, userId?: string): Promise<ServiceOrder | null> {

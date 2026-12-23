@@ -16,20 +16,16 @@ export class UsersService {
     @InjectRepository(User) private usersRepository: Repository<User>,
   ) {}
 
+  /** The user and their wallet are created in one transaction: a user without a wallet can never top up or pay. */
   async createWithPhone(phone: string): Promise<User> {
-    const user = this.usersRepository.create({
-      phone,
-      authMethod: AuthMethod.MOBILE,
-      status: UserStatus.PENDING_VERIFICATION,
+    return this.usersRepository.manager.transaction(async (manager) => {
+      const users = manager.getRepository(User);
+      const savedUser = await users.save(
+        users.create({ phone, authMethod: AuthMethod.MOBILE, status: UserStatus.PENDING_VERIFICATION }),
+      );
+      await this.walletService.createWallet(savedUser.id, manager);
+      return savedUser;
     });
-
-    const savedUser = await this.usersRepository.save(user);
-
-    if (savedUser?.id) {
-      await this.walletService.createWallet(savedUser.id);
-    }
-
-    return savedUser;
   }
 
   async findByPhone(phone: string): Promise<User | null> {

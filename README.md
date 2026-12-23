@@ -33,19 +33,21 @@ Setup and run steps are kept in one place so they don't drift:
    **Port conflict to check first:** a native PostgreSQL install also listens on `5432`, and `localhost:5432` then reaches it instead of the container. On Windows, stop it and set it to manual start (run an elevated PowerShell: `Stop-Service postgresql-x64-<ver>; Set-Service postgresql-x64-<ver> -StartupType Manual`). Check with `docker exec onpe_postgres psql -U postgres -c "select version()"`, and compare it with what your client reports for `localhost:5432`.
 3. Database: `yarn migration:run` (run from the upper-case `R:\` path on Windows). On an empty database it builds the full schema and seeds operator circles plus 7 Jio / Madhya Pradesh demo plans (verified 2026-12-23, M2). Details and how to reset: [docs/m2-schema-and-seed.md](../docs/m2-schema-and-seed.md).
 4. Env: copy [example.env](example.env) to `.env`. Required to boot: `POSTGRES_*`, `REDIS_HOST`/`REDIS_PORT`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, and a non-empty `MONGODB_URI` (Mongo is unused but its config is still required). Set `NODE_ENV=development` explicitly: unset means `production`, which auto-runs migrations on boot.
-5. Run: `yarn start:dev`, then check `GET http://localhost:3000/health` → `{"status":"ok"}`.
-6. Dev login: OTP is `123456` (currently in every environment; see audit C1 / TODO M7).
+5. Run: `yarn start:dev`, then check `GET http://localhost:4000/health` → `{"status":"ok"}` (`PORT=4000` in example.env).
+6. Dev login: OTP `123456`, only with `OTP_DEV_BYPASS=true` and `NODE_ENV=development` (M7). Demo top-ups: `PAYMENTS_DEMO_ENABLED=true`, `DEMO_WEBHOOK_SECRET`, `PAYMENTS_DEFAULT_GATEWAY=demo` (M5).
 
-Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy to `.env.local`) and run `npm run dev`. It moves to port 3001 when the backend has 3000.
+Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy to `.env.local`) and run `npm run dev` (port 3000).
+
+**Full demo walkthrough (setup → journey → DB checks):** [docs/demo-runbook.md](../docs/demo-runbook.md).
 
 ## Feature status
 
 | Area | Status | Notes |
 |---|---|---|
-| Phone OTP login, sessions, refresh, logout | Working, but not safe for production | The OTP is returned in the API response and never sent by SMS (see Known gaps) |
+| Phone OTP login, sessions, refresh, logout | Working for dev/demo | Fixed OTP only with `OTP_DEV_BYPASS` (dev/test); no SMS provider yet, so no production login (M12.7) |
 | User profile and preferences (saved contacts, notification prefs, theme, language) | Working | |
 | Wallet (balance, history) | Working | Integer paise, pessimistic row locks |
-| Wallet top-up via payment gateway | Working | Cashfree is hard-coded for top-ups; Razorpay adapter and webhook exist |
+| Wallet top-up via payment gateway | Working | Gateway from `PAYMENTS_DEFAULT_GATEWAY`; demo gateway for local demos (M5); Cashfree and Razorpay adapters exist but are untested without keys |
 | Mobile recharge (initiate, status, operator detection) | Working with the demo provider only | No real recharge provider integrated yet |
 | Service orders (history, provider stats) | Working | |
 | Mobile plans catalogue | Working | Data comes from a monthly sync, but the sync job is not enabled (see Known gaps) |

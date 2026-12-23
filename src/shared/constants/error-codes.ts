@@ -29,6 +29,10 @@ export const ErrorCodes = {
   TRANSACTION_FAILED: 4001,
   TRANSACTION_PENDING: 4002,
   DUPLICATE_TRANSACTION: 4003,
+  /** A hold was asked to end one way after it already ended the other way (confirm vs release). Needs a human. */
+  HOLD_STATE_CONFLICT: 4004,
+  /** A ledger entry already exists for a money operation that is only now being applied. Rolled back. */
+  LEDGER_INVARIANT_VIOLATION: 4005,
 
   // Recharge Error Codes
   RECHARGE_FAILED: 5000,

@@ -41,6 +41,14 @@ export class ProviderFactory implements OnModuleInit {
     return provider;
   }
 
+  /**
+   * Exact lookup, no fallback. Status checks must ask the provider that took the order: another provider would
+   * answer "not found", and treating that as FAILED would release funds for a recharge that was delivered.
+   */
+  find(providerId: string): IServiceProvider | undefined {
+    return this.providerRegistry.get(providerId);
+  }
+
   getAll(): IServiceProvider[] {
     return [...this.providerRegistry.values()];
   }

@@ -21,6 +21,8 @@ export const ErrorMessages: Record<number, string> = {
   [ErrorCodes.WALLET_NOT_FOUND]: 'Wallet not found',
   [ErrorCodes.WALLET_NOT_ACTIVE]: 'Wallet is not active',
   [ErrorCodes.INSUFFICIENT_BALANCE]: 'Insufficient balance',
+  [ErrorCodes.HOLD_STATE_CONFLICT]: 'The transaction already ended in a different state',
+  [ErrorCodes.LEDGER_INVARIANT_VIOLATION]: 'Ledger entry already exists for this operation',
 
   // Auth error messages
   [ErrorCodes.UNAUTHORIZED]: 'Authentication required',

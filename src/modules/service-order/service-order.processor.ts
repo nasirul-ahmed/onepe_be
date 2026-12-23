@@ -1,10 +1,12 @@
-import { ORDER_TRANSITIONS, ServiceOrderStatus } from '@modules/database/entities/service-order.entity';
-import { ServiceOrderRepository } from '@modules/database/repositories/service-order.repository';
+import { ORDER_TRANSITIONS, ServiceOrder, ServiceOrderStatus } from '@modules/database/entities/service-order.entity';
+import { MAX_RETRIES, ServiceOrderRepository } from '@modules/database/repositories/service-order.repository';
 import { ProviderStatsService } from '@modules/provider/provider-stats.service';
 import { MonitoringService } from '@monitoring';
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
+import { ErrorCodes } from '@shared/constants/error-codes';
 import { SERVICE_ORDER_PROCESS_EVENT } from '@shared/constants/events';
+import { DataSource, EntityManager } from 'typeorm';
 import { ProviderStatus } from '../provider/interfaces/provider.interface';
 import { ProviderFactory } from '../provider/provider.factory';
 import { WalletService } from '../wallet/wallet.service';
@@ -15,6 +17,19 @@ export interface ServiceOrderProcessEvent {
 
 const RETRY_BACKOFF_SECONDS = [15, 30, 45]; // 15s + 30s + 45s = 90s total window
 
+/** Statuses an order can be finalized from. */
+const OPEN_STATUSES: readonly ServiceOrderStatus[] = [ServiceOrderStatus.PROCESSING, ServiceOrderStatus.PENDING];
+
+/**
+ * Errors that retrying can never fix: the hold already ended the other way, or the ledger already has the entry.
+ * The order is parked for a person instead of being retried (and the provider re-asked) every minute.
+ */
+const NEEDS_RECONCILIATION: readonly unknown[] = [
+  ErrorCodes.HOLD_STATE_CONFLICT,
+  ErrorCodes.LEDGER_INVARIANT_VIOLATION,
+];
+const needsReconciliation = (error: unknown) => NEEDS_RECONCILIATION.includes((error as { code?: unknown })?.code);
+
 @Injectable()
 export class ServiceOrderProcessor {
   constructor(
@@ -23,6 +38,7 @@ export class ServiceOrderProcessor {
     private readonly providerFactory: ProviderFactory,
     private readonly providerStats: ProviderStatsService,
     private readonly orderRepo: ServiceOrderRepository,
+    private readonly dataSource: DataSource,
   ) {}
 
   @OnEvent(SERVICE_ORDER_PROCESS_EVENT, { async: true })
@@ -41,11 +57,21 @@ export class ServiceOrderProcessor {
       return;
     }
 
-    await this.orderRepo.update(orderId, { status: ServiceOrderStatus.PROCESSING });
-
-    // Get API Service Provider based on their succes rate. 
+    // Get API Service Provider based on their succes rate.
     // Or pass specific Provider ID to directly access them and use them.
-    const provider = this.providerFactory.resolve(); 
+    const provider = this.providerFactory.resolve();
+
+    // Claim the order in one conditional UPDATE: a duplicate event, or a second instance, finds it already
+    // claimed and stops here, so the provider is called once. providerId is saved now, before the call, so
+    // status checks know which provider to ask even if this process dies mid-call.
+    const claimed = await this.orderRepo.transition(orderId, [ServiceOrderStatus.INITIATED], {
+      status: ServiceOrderStatus.PROCESSING,
+      providerId: provider.getId(),
+    });
+    if (!claimed) {
+      this.monitor.warn(`Order ${orderId} already claimed, skipping`);
+      return;
+    }
 
     let response;
     try {
@@ -64,7 +90,6 @@ export class ServiceOrderProcessor {
 
     // Always snapshot the raw response
     await this.orderRepo.update(orderId, {
-      providerId: provider.getId(),
       providerRaw: response.raw,
       ...(response.providerReferenceId && { providerReferenceId: response.providerReferenceId }),
     });
@@ -78,56 +103,112 @@ export class ServiceOrderProcessor {
     }
   }
 
-  // Called by processor AND scheduler — shared finalization
+  // Called by processor AND scheduler — shared finalization.
+  /** Confirms the hold and marks the order SUCCESS in one transaction. Safe to call again for the same order. */
   async finalizeSuccess(orderId: string, providerReferenceId?: string): Promise<void> {
-    const order = await this.orderRepo.findById(orderId);
-    if (!order) return;
-
-    // Atomic: deduct from wallet, clear hold
-    await this.walletService.confirmHold(order.transactionId, providerReferenceId, order.providerId);
-
-    await this.orderRepo.update(orderId, {
-      status: ServiceOrderStatus.SUCCESS,
-      completedAt: new Date(),
+    await this.finalize(orderId, ServiceOrderStatus.SUCCESS, async (order, manager) => {
+      await this.walletService.confirmHold(order.transactionId, providerReferenceId, order.providerId, manager);
+      return this.orderRepo.transition(
+        orderId,
+        OPEN_STATUSES,
+        {
+          status: ServiceOrderStatus.SUCCESS,
+          completedAt: new Date(),
+          ...(providerReferenceId && { providerReferenceId }),
+        },
+        manager,
+      );
     });
-
-    if (order.providerId) {
-      await this.providerStats.recordSuccess(order.providerId);
-      await this.providerFactory.refreshLeader();
-    }
-
-    this.monitor.info(`${order.serviceType} Order ${orderId} SUCCESS`);
   }
 
+  /** Releases the hold and marks the order FAILED in one transaction. Safe to call again for the same order. */
   async finalizeFailed(orderId: string, reason: string): Promise<void> {
+    await this.finalize(orderId, ServiceOrderStatus.FAILED, async (order, manager) => {
+      await this.walletService.releaseHold(order.transactionId, reason, manager);
+      return this.orderRepo.transition(
+        orderId,
+        OPEN_STATUSES,
+        { status: ServiceOrderStatus.FAILED, failureReason: reason },
+        manager,
+      );
+    });
+  }
+
+  /**
+   * The wallet change and the order status commit together, so a crash can no longer leave a confirmed hold on an
+   * order that still looks open (which used to retry and fail every minute). `apply` returns false when the order
+   * was already final; that is fine only if it already has the status we wanted.
+   *
+   * A HOLD_STATE_CONFLICT (or LEDGER_INVARIANT_VIOLATION) means the provider's answer contradicts how the hold already ended (for example success
+   * after the funds were released). Nothing is changed; the order is parked with an alert for a person.
+   */
+  private async finalize(
+    orderId: string,
+    target: ServiceOrderStatus.SUCCESS | ServiceOrderStatus.FAILED,
+    apply: (order: ServiceOrder, manager: EntityManager) => Promise<boolean>,
+  ): Promise<void> {
     const order = await this.orderRepo.findById(orderId);
     if (!order) return;
 
-    // Returns held funds back to available balance
-    await this.walletService.releaseHold(order.transactionId, reason);
+    let moved: boolean;
+    try {
+      moved = await this.dataSource.transaction(async (manager) => {
+        const changed = await apply(order, manager);
+        if (!changed) {
+          const current = await manager.findOneByOrFail(ServiceOrder, { id: orderId });
+          if (current.status !== target) {
+            throw Object.assign(new Error(`Order ${orderId} is already ${current.status}`), {
+              code: ErrorCodes.HOLD_STATE_CONFLICT,
+            });
+          }
+        }
+        return changed;
+      });
+    } catch (error) {
+      if (!needsReconciliation(error)) throw error;
+      await this.parkConflict(orderId, target, (error as { code: number }).code);
+      return;
+    }
 
-    await this.orderRepo.update(orderId, {
-      status: ServiceOrderStatus.FAILED,
-      failureReason: reason,
-    });
+    if (!moved) return; // already finalized earlier: no second stats update
 
     if (order.providerId) {
-      await this.providerStats.recordFailure(order.providerId);
+      if (target === ServiceOrderStatus.SUCCESS) await this.providerStats.recordSuccess(order.providerId);
+      else await this.providerStats.recordFailure(order.providerId);
       await this.providerFactory.refreshLeader();
     }
 
-    this.monitor.info(`${order.serviceType} Order ${orderId} FAILED: ${reason}`);
+    this.monitor.info(`${order.serviceType} Order ${orderId} ${target}`);
+  }
+
+  /** Same parking marker as the scheduler uses (retryCount at the ceiling), so no cron touches it again. */
+  private async parkConflict(orderId: string, attempted: ServiceOrderStatus, code: number): Promise<void> {
+    const reason =
+      code === ErrorCodes.HOLD_STATE_CONFLICT
+        ? `Provider reported ${attempted}, but the wallet hold already ended the other way — needs manual reconciliation`
+        : `Provider reported ${attempted}, but the wallet refused the step (ledger entry already exists, or the balance check failed) — needs manual reconciliation`;
+    await this.orderRepo.update(orderId, { retryCount: MAX_RETRIES, failureReason: reason });
+    this.monitor.error(`Order ${orderId} needs manual verification: ${reason}`, {
+      context: ServiceOrderProcessor.name,
+      data: { orderId },
+    });
   }
 
   private async schedulePendingRetry(orderId: string, currentRetryCount: number, reason: string): Promise<void> {
     const backoffSeconds = RETRY_BACKOFF_SECONDS[Math.min(currentRetryCount, RETRY_BACKOFF_SECONDS.length - 1)];
 
-    await this.orderRepo.update(orderId, {
+    // Only from PROCESSING: while the provider call was in flight, the expiry sweep may already have finalized the
+    // order, and an unconditional write would bring a SUCCESS or FAILED order back to PENDING.
+    const moved = await this.orderRepo.transition(orderId, [ServiceOrderStatus.PROCESSING], {
       status: ServiceOrderStatus.PENDING,
       retryCount: currentRetryCount + 1,
       nextRetryAt: new Date(Date.now() + backoffSeconds * 1000),
       failureReason: reason, // stores last known reason, overwritten on next attempt
     });
+    if (!moved) {
+      this.monitor.warn(`Order ${orderId} is no longer PROCESSING, not rescheduling`);
+      return;
+    }
 
     this.monitor.info(`Order ${orderId} PENDING — retry in ${backoffSeconds}s`);
   }
