@@ -7,6 +7,7 @@ import {
   RedisModuleOptions,
 } from './redis.types';
 
+// Maps the enum to token names only. Which Redis DB a connection uses comes from its options (REDIS_DB).
 const redisDatabaseMap: Record<RedisDatabase, number> = {
   [RedisDatabase.DEFAULT]: 0,
   [RedisDatabase.KEYSPACE_EVENTS]: 0,

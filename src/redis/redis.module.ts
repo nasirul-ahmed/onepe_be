@@ -39,8 +39,12 @@ function closerProvider(db?: RedisDatabase): Provider {
 @Global()
 @Module({})
 export class RedisModule {
+  /**
+   * `db` only names the injection token (see `InjectRedis`). The logical Redis database comes from the
+   * options (`REDIS_DB`); it used to be overwritten with the enum value, which put every key in DB 0 (M12.16).
+   */
   static forRoot(options: RedisModuleOptions, db?: RedisDatabase): DynamicModule {
-    const config: RedisModuleOptions = { ...options, db };
+    const config: RedisModuleOptions = { ...options };
 
     const optionsProvider: Provider = {
       provide: getRedisOptionsToken(db),
@@ -59,10 +63,11 @@ export class RedisModule {
     };
   }
 
+  /** As `forRoot`: `db` picks the token; the connection uses the factory's `db` (`REDIS_DB`). */
   static forRootAsync(options: RedisModuleAsyncOptions, db?: RedisDatabase): DynamicModule {
     const connectionProvider: Provider = {
       provide: getRedisConnectionToken(db),
-      useFactory: (opts: RedisModuleOptions) => createRedisConnection({ ...opts, db }),
+      useFactory: (opts: RedisModuleOptions) => createRedisConnection(opts),
       inject: [getRedisOptionsToken(db)],
     };
 
