@@ -14,6 +14,7 @@ General rules are in `../CLAUDE.md`. Features, routes and data model are in `REA
 | Lint, read-only | `npx eslint "src/**/*.ts"` (`yarn lint` also rewrites files) |
 | Integration tests | `yarn test:integration [file]` — real Postgres and Redis, separate `onepe_test` database. There are no unit tests |
 | Migrations ⚠ ask first | `yarn migration:run`, `yarn migration:revert` |
+| First CMS admin | `yarn cms:create-admin` (interactive; also accepts piped lines) |
 
 On Windows, use the upper-case `R:\` path; a lower-case one breaks TypeORM entity loading.
 
@@ -34,6 +35,7 @@ On Windows, use the upper-case `R:\` path; a lower-case one breaks TypeORM entit
 - **Unclear provider result:** treat it as unknown. Keep the hold; never mark it failed.
 - **Migrations:** never edit an existing one. `synchronize` stays off.
 - **Auth:** a route is protected only with `AuthGuard` and `@IsAuthenticated(true)` together.
+- **CMS:** admin routes live under `/cms/*` in `src/controllers/cms/`, guarded by `CmsAuthGuard` (+ `@CmsRoles`). Never reuse customer auth there. Every CMS write goes through `CmsAuditService.audited()` (audit row in the same transaction, cache cleared after commit).
 - **Errors:** OTP errors are 4xx but never 401, because the frontend refreshes the token on 401.
 - **Contract:** the route `/wallet/trasaction-history` is misspelled on purpose; the frontend uses it.
 - **Demo only:** the recharge provider is simulated, and there is no SMS provider. The dev OTP needs `OTP_DEV_BYPASS=true`.

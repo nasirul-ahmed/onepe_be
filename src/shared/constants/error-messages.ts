@@ -104,4 +104,18 @@ export const ErrorMessages: Record<number, string> = {
   [ErrorCodes.DATABASE_ERROR]: 'Database operation failed',
   [ErrorCodes.CACHE_ERROR]: 'Cache operation failed',
   [ErrorCodes.NETWORK_ERROR]: 'Network operation failed',
+
+  // CMS (Phase B)
+  [ErrorCodes.CMS_INVALID_CREDENTIALS]: 'Invalid email or password',
+  [ErrorCodes.CMS_ACCOUNT_LOCKED]: 'Too many failed attempts. Try again later.',
+  [ErrorCodes.CMS_TOTP_INVALID]: 'Invalid authentication code',
+  [ErrorCodes.CMS_TOTP_ALREADY_ENROLLED]: 'Two-factor authentication is already set up',
+  [ErrorCodes.CMS_CHALLENGE_INVALID]: 'Sign-in step expired. Start again.',
+  [ErrorCodes.CMS_SESSION_INVALID]: 'Session expired. Sign in again.',
+  [ErrorCodes.CMS_FORBIDDEN]: 'Your role does not allow this action',
+  [ErrorCodes.CMS_USER_EXISTS]: 'A CMS user with this email already exists',
+  [ErrorCodes.CMS_USER_NOT_FOUND]: 'CMS user not found',
+  [ErrorCodes.CMS_SELF_CHANGE_FORBIDDEN]: 'You cannot change your own role, status or two-factor setup here',
+  [ErrorCodes.CMS_LAST_SUPER_ADMIN]: 'At least one active super admin must remain',
+  [ErrorCodes.CMS_ENTITY_NOT_FOUND]: 'Not found',
 };

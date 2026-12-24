@@ -5,7 +5,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ErrorCodes } from '@shared/constants';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 
 @Injectable()
 export class AppServices {
@@ -17,7 +17,18 @@ export class AppServices {
     @InjectRepository(AppService) private readonly appServiceRepository: Repository<AppService>,
   ) {}
 
-  async createMultiple(data: Partial<AppService>[]): Promise<{ count: number; items: AppService[] }> {
+  private repo(manager?: EntityManager): Repository<AppService> {
+    return manager ? manager.getRepository(AppService) : this.appServiceRepository;
+  }
+
+  /**
+   * Writes come only from the CMS, inside its audit transaction (pass its manager). They do not touch the cache:
+   * the caller runs invalidateCache() after the commit.
+   */
+  async createMultiple(
+    data: Partial<AppService>[],
+    manager?: EntityManager,
+  ): Promise<{ count: number; items: AppService[] }> {
     const slugs = data.map((s) => s.slug);
 
     // Duplicates inside the request itself (the DTO validates each item, not the whole array).
@@ -30,7 +41,7 @@ export class AppServices {
       });
     }
 
-    const existing = await this.appServiceRepository.find({
+    const existing = await this.repo(manager).find({
       where: slugs.map((slug) => ({ slug })),
       select: ['slug'],
     });
@@ -44,11 +55,9 @@ export class AppServices {
       });
     }
 
-    const entities = this.appServiceRepository.create(data);
+    const entities = this.repo(manager).create(data);
 
-    const saved = await this.appServiceRepository.save(entities);
-
-    await this.invalidateCache();
+    const saved = await this.repo(manager).save(entities);
 
     return {
       count: saved.length,
@@ -56,13 +65,13 @@ export class AppServices {
     };
   }
 
-  async create(data: Partial<AppService>) {
-    const service = this.appServiceRepository.create(data);
-    const saved = await this.appServiceRepository.save(service);
+  /** Every service, active or not, for the CMS list. Not cached. */
+  listAll(): Promise<AppService[]> {
+    return this.appServiceRepository.find({ order: { displayOrder: 'ASC', name: 'ASC' } });
+  }
 
-    await this.invalidateCache();
-
-    return saved;
+  findById(id: string, manager?: EntityManager): Promise<AppService | null> {
+    return this.repo(manager).findOne({ where: { id } });
   }
 
   async getAll(): Promise<AppService[]> {
@@ -96,18 +105,22 @@ export class AppServices {
     return service;
   }
 
-  async update(id: string, data: Partial<AppService>) {
-    await this.appServiceRepository.update(id, data);
-    await this.invalidateCache();
+  async update(id: string, data: Partial<AppService>, manager?: EntityManager): Promise<AppService | null> {
+    const existing = await this.findById(id, manager);
+    if (!existing) return null;
+    if (data.slug && data.slug !== existing.slug && (await this.repo(manager).exist({ where: { slug: data.slug } }))) {
+      throw new NotValidClientError({
+        context: this,
+        message: `Slug already used: ${data.slug}`,
+        code: ErrorCodes.DUPLICATE_SLUG,
+      });
+    }
+    return this.repo(manager).save(Object.assign(existing, data));
   }
 
-  async deactivate(id: string) {
-    await this.appServiceRepository.update(id, { isActive: false });
-    await this.invalidateCache();
-  }
-
-  private async invalidateCache() {
-    // delete all cache related to app services
+  /** The list key and every per-slug key. The list key used to be missed, so the app kept the old list forever. */
+  async invalidateCache(): Promise<void> {
+    await this.cacheService.delCache(this.CACHE_KEY);
     await this.cacheService.deleteByPattern(`${this.CACHE_KEY}:*`);
   }
 }

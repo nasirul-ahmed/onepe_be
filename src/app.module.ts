@@ -3,6 +3,7 @@ import { RedisClientConfigModule } from '@configuration/redis-client';
 import { AppServiceModule } from '@modules/app-services/app-services.module';
 import { AuthModule } from '@modules/auth';
 import { BannersModule } from '@modules/banners/banners.module';
+import { CmsModule } from '@modules/cms/cms.module';
 import { DatabaseModule } from '@modules/database';
 import { PlansModule } from '@modules/mobile-plans/plans.module';
 import { NotificationModule } from '@modules/notification/notification.module';
@@ -25,6 +26,7 @@ import { SerializerInterceptor } from '@shared/interceptors/serializer.intercept
 import { AppServicesController } from './controllers/app-services.controller';
 import { AuthController } from './controllers/auth.controller';
 import { BannerController } from './controllers/banner.controller';
+import { CMS_CONTROLLERS } from './controllers/cms';
 import { DemoPaymentsController } from './controllers/demo-payments.controller';
 import { HealthController } from './controllers/health.controller';
 import { PlansController } from './controllers/mobile-plans.controller';
@@ -58,6 +60,8 @@ import { WebhookController } from './controllers/webhook.controller';
     ServiceOrderModule,
     PlansModule,
     NotificationModule,
+    // Phase B: CMS accounts, sign-in, guard and audit log. Its routes are all under /cms/*.
+    CmsModule,
   ],
   controllers: [
     HealthController,
@@ -72,6 +76,7 @@ import { WebhookController } from './controllers/webhook.controller';
     MobileRechargeController,
     ServiceOrderController,
     PlansController,
+    ...CMS_CONTROLLERS,
   ],
   providers: [
     {

@@ -21,10 +21,12 @@ export interface RateLimitConfig {
    * through many phone numbers.
    */
   bodyKey?: string;
+  /** Key on the client IP even for a signed-in caller or when bodyKey is set (a second, per-IP counter). */
+  byIp?: boolean;
 }
 
-// Decorator for rate limiting
-export const RateLimit = (config: RateLimitConfig) => SetMetadata(RATE_LIMIT_KEY, config);
+// Decorator for rate limiting. Several configs = several independent counters (e.g. per email AND per IP); all must pass.
+export const RateLimit = (...configs: RateLimitConfig[]) => SetMetadata(RATE_LIMIT_KEY, configs);
 
 /**
  * Counts one request and returns the new count plus the window's remaining TTL in ms. INCR and the
@@ -48,20 +50,22 @@ export class RateLimitGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const rateLimitConfig = this.reflector.getAllAndOverride<RateLimitConfig>(RATE_LIMIT_KEY, [
+    const configs = this.reflector.getAllAndOverride<RateLimitConfig[] | RateLimitConfig>(RATE_LIMIT_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
-
-    if (!rateLimitConfig) {
-      return true; // No rate limit configured
-    }
+    if (!configs) return true; // No rate limit configured
 
     const request = context.switchToHttp().getRequest<FastifyRequest>();
     // Route pattern (e.g. /orders/:id), so one limit covers every id; falls back to the URL path.
     const route = request.routeOptions?.url ?? request.url?.split('?')[0];
-    const key = `rate_limit:${route}:${this.getIdentifier(request, rateLimitConfig)}`;
+    for (const config of Array.isArray(configs) ? configs : [configs]) {
+      await this.consume(`rate_limit:${route}:${this.getIdentifier(request, config)}`, config);
+    }
+    return true;
+  }
 
+  private async consume(key: string, rateLimitConfig: RateLimitConfig): Promise<void> {
     let count: number;
     let ttlMs: number;
 
@@ -103,11 +107,11 @@ export class RateLimitGuard implements CanActivate {
         },
       });
     }
-
-    return true;
   }
 
   private getIdentifier(request: FastifyRequest, config: RateLimitConfig): string {
+    if (config.byIp) return `ip:${request.ip ?? 'unknown'}`;
+
     const userId = request.user?.id;
     if (userId) {
       return `user:${userId}`;
@@ -121,7 +125,8 @@ export class RateLimitGuard implements CanActivate {
       const value = body?.[config.bodyKey];
 
       if (typeof value === 'string' || typeof value === 'number') {
-        return `${config.bodyKey}:${value}`;
+        // Normalised, so "Admin@X.com" and "admin@x.com" share one counter. Phone numbers are unaffected.
+        return `${config.bodyKey}:${String(value).trim().toLowerCase()}`;
       }
     }
 

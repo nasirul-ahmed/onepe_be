@@ -27,11 +27,4 @@ export class ServiceOrderController {
   getHistory(@Req() req: AuthenticatedRequest, @Query() query: ServiceOrderHistoryQueryDto) {
     return this.service.getHistory(req.user.id, query.page, query.limit);
   }
-
-  // Admin / internal — provider health
-  @Get('admin/provider-stats')
-  @ApiOperation({ summary: 'Provider success rate stats' })
-  providerStats() {
-    return this.service.getProviderStats();
-  }
 }

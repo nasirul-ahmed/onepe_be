@@ -1,5 +1,8 @@
 import { AppService } from './entities/app-service';
 import { Banner } from './entities/banner.entity';
+import { CmsAuditLog } from './entities/cms-audit-log.entity';
+import { CmsSession } from './entities/cms-session.entity';
+import { CMSUser } from './entities/cms-user.entity';
 import { MobilePlan } from './entities/mobile-plan.entity';
 import { Notification } from './entities/notification.entity';
 import { OperatorCircle } from './entities/operator-circle.entity';
@@ -10,9 +13,9 @@ import { ServiceOrder } from './entities/service-order.entity';
 import { Transaction } from './entities/transaction.entity';
 import { UserDevice } from './entities/user-devices.entity';
 import { UserPreference } from './entities/user-preferences.entity';
+import { UserSession } from './entities/user-session.entity';
 import { User } from './entities/user.entity';
 import { WalletLedger } from './entities/wallet-ledger.entity';
-import { UserSession } from './entities/user-session.entity';
 import { WalletTopups } from './entities/wallet-topups.entity';
 import { Wallet } from './entities/wallet.entity';
 
@@ -39,4 +42,7 @@ export const DATABASE_ENTITIES = [
   MobilePlan,
   OperatorCircle,
   PaymentWebhookEvent,
+  CMSUser,
+  CmsSession,
+  CmsAuditLog,
 ];

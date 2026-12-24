@@ -6,16 +6,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { BannerPosition } from '@shared/enums/banner.enum';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
-import { LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { CreateBannerDto, UpdateBannerDto } from '../../dtos/banners.dto';
 import { Banner } from '../database/entities/banner.entity';
-
-export enum Timeframe {
-  DAY = 'day',
-  WEEK = 'week',
-  MONTH = 'month',
-  YEAR = 'year',
-}
 
 @Injectable()
 export class BannersService {
@@ -26,10 +19,21 @@ export class BannersService {
     @InjectRepository(Banner) private readonly bannerRepository: Repository<Banner>,
   ) {}
 
-  async create(createBannerDto: CreateBannerDto): Promise<Banner> {
+  /** Read-through cache for the app (getActiveBanners) lasts this long, as a backstop to invalidateCache(). */
+  private static readonly ACTIVE_CACHE_SECONDS = 600;
+
+  private repo(manager?: EntityManager): Repository<Banner> {
+    return manager ? manager.getRepository(Banner) : this.bannerRepository;
+  }
+
+  /**
+   * Writes (create/update/remove) come only from the CMS, inside its audit transaction (pass its manager), and do not
+   * touch the cache themselves: the caller runs invalidateCache() once the transaction has committed.
+   */
+  async create(createBannerDto: CreateBannerDto, manager?: EntityManager): Promise<Banner> {
     try {
-      const banner = this.bannerRepository.create(createBannerDto);
-      return await this.bannerRepository.save(banner);
+      const banner = this.repo(manager).create(createBannerDto);
+      return await this.repo(manager).save(banner);
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
     } catch (e) {
       throw new NotValidClientError({
@@ -55,8 +59,8 @@ export class BannersService {
     return this.db.getPaginatedData(this.bannerRepository, { limit, pageNo: page }, where);
   }
 
-  async findOne(id: string): Promise<Banner> {
-    const banner = await this.bannerRepository.findOne({ where: { id } });
+  async findOne(id: string, manager?: EntityManager): Promise<Banner> {
+    const banner = await this.repo(manager).findOne({ where: { id } });
     if (!banner) {
       throw new NotValidClientError({
         context: 'BannersService.findOne',
@@ -66,16 +70,14 @@ export class BannersService {
     return banner;
   }
 
-  async update(id: string, updateBannerDto: UpdateBannerDto): Promise<Banner> {
-    const banner = await this.findOne(id);
+  async update(id: string, updateBannerDto: UpdateBannerDto, manager?: EntityManager): Promise<Banner> {
+    const banner = await this.findOne(id, manager);
     Object.assign(banner, updateBannerDto);
-    return this.bannerRepository.save(banner);
+    return this.repo(manager).save(banner);
   }
 
-  async remove(id: string): Promise<void> {
-    const banner = await this.findOne(id);
-
-    const result = await this.bannerRepository.delete(id);
+  async remove(id: string, manager?: EntityManager): Promise<void> {
+    const result = await this.repo(manager).delete(id);
 
     if (result.affected === 0) {
       throw new NotValidClientError({
@@ -83,9 +85,11 @@ export class BannersService {
         code: ErrorCodes.BANNER_NOT_FOUND,
       });
     }
+  }
 
-    await this.cacheService.delCache(`banners_${banner.position}`);
-    await this.cacheService.delCache('banners_all');
+  /** Drops every cached banner list (per position and "all"). Previously only delete did this, so edits stayed cached. */
+  async invalidateCache(): Promise<void> {
+    await this.cacheService.deleteByPattern('banners_*');
   }
 
   async getActiveBanners(position?: BannerPosition): Promise<Banner[]> {
@@ -100,16 +104,12 @@ export class BannersService {
       where.position = position;
     }
 
-    const now = new Date();
-    where.startDate = LessThanOrEqual(now);
-    where.endDate = MoreThanOrEqual(now);
-
     const banners = await this.bannerRepository.find({
       where,
       order: { priority: 'DESC' },
     });
 
-    await this.cacheService.setCache({ key: cacheKey, data: banners, expire: 600000 });
+    await this.cacheService.setCache({ key: cacheKey, data: banners, expire: BannersService.ACTIVE_CACHE_SECONDS });
 
     return banners;
   }
@@ -126,34 +126,31 @@ export class BannersService {
     await this.bannerRepository.save(banner);
   }
 
-  async getBannerStats(timeframe: Timeframe) {
-    const date = new Date();
+  /**
+   * Impressions, clicks and CTR per position, from each banner's running `stats` counters. The table keeps no
+   * timestamps, so this is all-time; the old timeframe version queried columns that do not exist.
+   */
+  async getBannerStats() {
+    const rows: { position: string; banners: string; impressions: string | null; clicks: string | null }[] =
+      await this.bannerRepository
+        .createQueryBuilder('banner')
+        .select('banner.position', 'position')
+        .addSelect('COUNT(*)', 'banners')
+        .addSelect(`SUM((banner.stats->>'impressions')::bigint)`, 'impressions')
+        .addSelect(`SUM((banner.stats->>'clicks')::bigint)`, 'clicks')
+        .groupBy('banner.position')
+        .getRawMany();
 
-    // Timeframe.WEEK is default
-    let startDate = new Date(date.setDate(date.getDate() - 7));
-
-    switch (timeframe) {
-      case Timeframe.DAY:
-        startDate = new Date(date.setDate(date.getDate() - 1));
-        break;
-      case Timeframe.MONTH:
-        startDate = new Date(date.setMonth(date.getMonth() - 1));
-        break;
-      case Timeframe.YEAR:
-        startDate = new Date(date.setFullYear(date.getFullYear() - 1));
-        break;
-    }
-
-    const stats = await this.bannerRepository
-      .createQueryBuilder('banner')
-      .select('banner.position', 'position')
-      .addSelect('SUM(banner.impressions)', 'totalImpressions')
-      .addSelect('SUM(banner.clicks)', 'totalClicks')
-      .addSelect('AVG(banner.ctr)', 'avgCtr')
-      .where('banner.updatedAt >= :startDate', { startDate })
-      .groupBy('banner.position')
-      .getRawMany();
-
-    return stats;
+    return rows.map((r) => {
+      const impressions = Number(r.impressions ?? 0);
+      const clicks = Number(r.clicks ?? 0);
+      return {
+        position: r.position,
+        banners: Number(r.banners),
+        impressions,
+        clicks,
+        ctr: impressions > 0 ? Number(((clicks / impressions) * 100).toFixed(2)) : 0,
+      };
+    });
   }
 }

@@ -1,6 +1,6 @@
 # onepe_be
 
-Backend for a wallet, payments and mobile-recharge app (Paytm / PhonePe class). One NestJS application (Fastify, TypeORM, PostgreSQL, Redis, BullMQ). Backend only; there is no frontend in this repo.
+Backend for a wallet, payments and mobile-recharge app (Paytm / PhonePe class). One NestJS application (Fastify, TypeORM, PostgreSQL, Redis, BullMQ). Backend only; the consumer app is [../onepe_fe_v2](../onepe_fe_v2) and the admin CMS app is [../onepe_admin](../onepe_admin).
 
 > **Keep this file current.** When you add, change or remove a feature, update the matching section in the same change (endpoint tables, status values, the feature-status table, known gaps). Conventions and engineering rules live in `CLAUDE.md` and `.claude/rules/`, not here.
 
@@ -32,9 +32,10 @@ Setup and run steps are kept in one place so they don't drift:
 2. Infra: `docker compose up -d postgres redis`. The project database is **`onepe_dev` inside the `onpe_postgres` container** (postgres:15, user `postgres` / `root`).
    **Port conflict to check first:** a native PostgreSQL install also listens on `5432`, and `localhost:5432` then reaches it instead of the container. On Windows, stop it and set it to manual start (run an elevated PowerShell: `Stop-Service postgresql-x64-<ver>; Set-Service postgresql-x64-<ver> -StartupType Manual`). Check with `docker exec onpe_postgres psql -U postgres -c "select version()"`, and compare it with what your client reports for `localhost:5432`.
 3. Database: `yarn migration:run` (run from the upper-case `R:\` path on Windows). On an empty database it builds the full schema and seeds operator circles plus 7 Jio / Madhya Pradesh demo plans (verified 2026-12-23, M2). Details and how to reset: [docs/m2-schema-and-seed.md](../docs/m2-schema-and-seed.md).
-4. Env: copy [example.env](example.env) to `.env`. Required to boot: `POSTGRES_*`, `REDIS_HOST`/`REDIS_PORT`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, and a non-empty `MONGODB_URI` (Mongo is unused but its config is still required). Set `NODE_ENV=development` explicitly: unset means `production`, which auto-runs migrations on boot.
+4. Env: copy [example.env](example.env) to `.env`. Required to boot: `POSTGRES_*`, `REDIS_HOST`/`REDIS_PORT`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, and a non-empty `MONGODB_URI` (Mongo is unused but its config is still required). Since Phase B also `CMS_JWT_SECRET` (32+ characters, different from `JWT_SECRET`) and `CMS_TOTP_KEY` (32 random bytes, base64); see example.env for the commands that generate them. Set `NODE_ENV=development` explicitly: unset means `production`, which auto-runs migrations on boot.
 5. Run: `yarn start:dev`, then check `GET http://localhost:4000/health` → `{"status":"ok"}` (`PORT=4000` in example.env).
 6. Dev login: OTP `123456`, only with `OTP_DEV_BYPASS=true` and `NODE_ENV=development` (M7). Demo top-ups: `PAYMENTS_DEMO_ENABLED=true`, `DEMO_WEBHOOK_SECRET`, `PAYMENTS_DEFAULT_GATEWAY=demo` (M5).
+7. First CMS admin: `yarn cms:create-admin` (prompts for email, name and password; TOTP is set up at the first sign-in). Then run the admin app: [../onepe_admin/README.md](../onepe_admin/README.md).
 
 Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy to `.env.local`) and run `npm run dev` (port 3000).
 
@@ -51,7 +52,8 @@ Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy t
 | Mobile recharge (initiate, status, operator detection) | Working with the demo provider only | No real recharge provider integrated yet |
 | Service orders (history, provider stats) | Working | |
 | Mobile plans catalogue | Working | Data comes from a monthly sync, but the sync job is not enabled (see Known gaps) |
-| Banners, service catalogue, search | Working | |
+| Banners, service catalogue, search | Working | Edited from the CMS only (`/cms/*`); the app reads them |
+| Admin CMS (Phase B) | Working | Email + password + mandatory TOTP, roles, insert-only audit log, `onepe_admin` app. [docs/phase-b-cms.md](../docs/phase-b-cms.md) |
 | Notifications (push, in-app, email, SMS channels) | Partly in use | Push is queued for login alerts, new-device logins, wallet credited, payment failed or refunded. Nothing notifies about recharge results |
 | Referrals / invitations | Parked | Compiles but is not wired into the app; code paths throw `NotImplementedException` |
 | Bill payments, DTH, FASTag, electricity, etc. | Not started | The `ServiceType` enum lists them; only mobile recharge has an implementation |
@@ -87,6 +89,7 @@ src/shared/                  enums, errors, guards, decorators, pipes, validator
 | `mobile-plans` | Plan catalogue and the monthly sync from the plans API |
 | `notification` | Push, email, SMS and in-app delivery through a BullMQ queue |
 | `banners`, `app-services`, `search` | Home-screen banners, service catalogue, search items |
+| `cms` | Admin accounts (`cms_users`), sign-in with TOTP, CMS sessions, `CmsAuthGuard` + `@CmsRoles`, audit log. Shares nothing with customer auth |
 | `cache`, `local-cache`, `redlock`, `monitoring`, `app-logger`, `database` | Infrastructure |
 | `invitations` | Parked (see Feature status) |
 
@@ -133,14 +136,34 @@ A global guard (`AuthContextGuard`) reads the access token, checks its session i
 | `GET /services/mobile-recharge/status/:orderId` | Order status |
 | `GET /services/mobile-recharge/operator?number=` | Detect operator for a mobile number |
 | `GET /service-orders`, `GET /service-orders/:orderId` | Order history and detail |
-| `GET /service-orders/admin/provider-stats` | Provider success statistics (admin) |
 | `GET /plans`, `GET /plans/categories` | Mobile plans and plan categories |
 
-**Catalogue and content** (`/banners`, `/app-services`, `/search`)
+**Catalogue and content** (`/banners`, `/app-services`, `/search`, public reads)
 
-- Banners: CRUD, active list, impression and click tracking, summary stats
-- App services: list, get by slug, bulk create
-- Search: query search items, add an item
+- Banners: list (`?isActive=true&position=top` for the app), active list, get one, impression and click tracking
+- App services: active list, get by slug
+- Search: query search items
+
+Writes to these moved to the CMS in Phase B.
+
+**CMS** (`/cms`, admin app only). Every route except sign-in needs a CMS access token (`aud: cms`, signed with `CMS_JWT_SECRET`); customer tokens are refused, and CMS tokens are refused on customer routes. Every write is recorded in `cms_audit_log` in the same transaction.
+
+| Route | Roles | Purpose |
+|---|---|---|
+| `POST /cms/auth/login` | Public, rate-limited | Email + password; returns a 5-minute challenge and whether TOTP enrolment is needed |
+| `POST /cms/auth/totp/enrol` | Challenge | First sign-in: TOTP secret and `otpauth://` URI for the QR code |
+| `POST /cms/auth/totp/verify` | Challenge | 6-digit code; starts the session (`cmsRefreshToken` httpOnly cookie, path `/cms/auth`) and returns a 15-minute access token |
+| `POST /cms/auth/refresh` | Cookie | Rotates the refresh cookie; returns a new access token |
+| `POST /cms/auth/logout`, `GET /cms/auth/me` | Any CMS role | End this session; current admin |
+| `GET /cms/banners`, `GET /cms/banners/stats`, `GET /cms/banners/:id` | Any | List (with inactive), totals per position, one banner |
+| `POST /cms/banners`, `PATCH`, `DELETE /cms/banners/:id` | super_admin, admin, editor | Create, edit, delete |
+| `GET /cms/app-services` | Any | All services, active or not |
+| `POST /cms/app-services`, `POST /cms/app-services/bulk`, `PATCH /cms/app-services/:id` | super_admin, admin, editor | Create, import many, edit (including switching off) |
+| `GET /cms/search-items` | Any | All search items |
+| `POST /cms/search-items`, `PATCH`, `DELETE /cms/search-items/:id` | super_admin, admin, editor | Create, edit, delete |
+| `GET /cms/provider-stats` | Any | Recharge provider success rates |
+| `GET`, `POST /cms/users`, `PATCH /cms/users/:id`, `POST /cms/users/:id/reset-totp` | super_admin | CMS accounts: create, role/status/name/password, reset 2FA |
+| `GET /cms/audit-log` | super_admin | Audit entries, newest first, filter by entity type/action |
 
 **Webhooks and health** (public; gateways call these)
 
@@ -176,7 +199,8 @@ Notifications go through a BullMQ queue (up to 3 attempts, exponential backoff).
 
 ## Data model
 
-- **Users and access:** `users`, `otps`, `user_devices`, `user_preferences`, `cms_users`
+- **Users and access:** `users`, `otps`, `user_devices`, `user_preferences`, `user_sessions`
+- **CMS:** `cms_users` (bcrypt password, encrypted TOTP secret, lockout), `cms_sessions`, `cms_audit_log` (insert-only, enforced by a trigger)
 - **Money:** `wallets`, `wallet_ledger` (one entry per balance change, with the balance after), `transactions`, `wallet_topups`, `payment_gateways`
 - **Orders:** `service_orders`, `operator_circles`, `mobile_plans`
 - **Content:** `app_banners`, `app_services`, `search_items`
@@ -208,6 +232,5 @@ Verified in the code at the time of writing. Detail and file references are in `
 - **No real recharge provider.** Only the demo provider exists, so recharges are simulated.
 - **No rate limiting** is applied to OTP, login or payment endpoints.
 - **The OTP is returned by `POST /auth/request-otp`** and no SMS is sent, so anyone can log in as any phone number in production.
-- **Public by accident:** banners (including create, update, delete), app services (including bulk create) and search (including add item) need no login. `GET /service-orders/admin/provider-stats` is open to any logged-in user.
 - **The recharge amount is taken from the client** rather than from the selected plan.
 - **No refund API or reconciliation job** exists. A gateway refund after a wallet credit is flagged, not reversed.

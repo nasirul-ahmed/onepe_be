@@ -3,7 +3,7 @@ import { SearchItem as SearchItemEntity } from '@modules/database/entities/searc
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AuthUser } from '@shared/interfaces/AuthUser';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { ISearchItem } from './interfaces/ISearchItem';
 import { SearchLoader } from './search.loader';
 
@@ -73,38 +73,41 @@ export class SearchService {
       .sort((a, b) => b.finalScore - a.finalScore);
   }
 
-  async addSearchItem(data: Partial<ISearchItem>) {
-    const item = this.repo.create(data);
-    const saved = await this.repo.save(item);
-
-    await this.cacheService.delCache('search:index');
-
-    // Fuse index
-    await this.loader.loadIndex();
-
-    return saved;
+  private repoFor(manager?: EntityManager): Repository<SearchItemEntity> {
+    return manager ? manager.getRepository(SearchItemEntity) : this.repo;
   }
 
-  async updateSearchItem(id: string, data: Partial<SearchItemEntity>) {
-    await this.repo.update(id, data);
-
-    // cache + index refresh
-    await this.cacheService.delCache('search:index');
-    await this.loader.loadIndex();
-
-    return { success: true };
+  /** Every indexed item, for the CMS list. */
+  listAll(): Promise<SearchItemEntity[]> {
+    return this.repo.find({ order: { priority: 'DESC', title: 'ASC' } });
   }
 
-  async deleteSearchItem(id: string) {
-    await this.repo.delete(id);
-
-    await this.cacheService.delCache('search:index');
-    await this.loader.loadIndex();
-
-    return { success: true };
+  findById(id: string, manager?: EntityManager): Promise<SearchItemEntity | null> {
+    return this.repoFor(manager).findOne({ where: { id } });
   }
 
+  /**
+   * Writes come only from the CMS, inside its audit transaction (pass its manager). The caller runs refreshIndex()
+   * after the commit. The Fuse index is per process: other instances pick the change up when their index reloads.
+   */
+  async addSearchItem(data: Partial<ISearchItem> & { id: string }, manager?: EntityManager) {
+    return this.repoFor(manager).save(this.repoFor(manager).create(data));
+  }
+
+  async updateSearchItem(id: string, data: Partial<SearchItemEntity>, manager?: EntityManager) {
+    const existing = await this.findById(id, manager);
+    if (!existing) return null;
+    return this.repoFor(manager).save(Object.assign(existing, data, { id }));
+  }
+
+  async deleteSearchItem(id: string, manager?: EntityManager): Promise<boolean> {
+    const result = await this.repoFor(manager).delete(id);
+    return !!result.affected;
+  }
+
+  /** Drops the cached item list and rebuilds this process's Fuse index. */
   async refreshIndex() {
+    await this.cacheService.delCache('search:index');
     await this.loader.loadIndex();
   }
 }

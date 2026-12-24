@@ -41,6 +41,12 @@ export const TEST_ENV: Record<string, string> = {
   DISABLE_DUPLICATE_JWT_CHECK: 'false', // env-var's asBool() rejects an empty string
   COOKIE_DOMAIN: '',
 
+  // Phase B CMS. Distinct from JWT_SECRET (the app refuses to boot otherwise); the TOTP key is 32 bytes, base64.
+  CMS_JWT_SECRET: 'integration-test-cms-jwt-secret-0123456789',
+  CMS_TOTP_KEY: Buffer.alloc(32, 7).toString('base64'),
+  CMS_ACCESS_VALIDITY: '15m',
+  CMS_TOTP_ISSUER: 'OnePe Admin (test)',
+
   LOG_LEVEL_APP: 'error',
   LOG_APP_MAX_DEPTH: '10',
 
