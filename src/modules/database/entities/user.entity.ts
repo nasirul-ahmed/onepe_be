@@ -19,6 +19,7 @@ import { Transaction } from './transaction.entity';
 import { UserDevice } from './user-devices.entity';
 
 @Entity('users')
+@Index('IDX_users_created', ['createdAt']) // back office: newest customers first
 export class User {
   @PrimaryGeneratedColumn('uuid')
   id: string;

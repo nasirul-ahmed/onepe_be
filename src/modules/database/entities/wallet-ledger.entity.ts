@@ -13,6 +13,7 @@ export enum LedgerEntryType {
 @Index(['walletId', 'createdAt'])
 @Index(['referenceId'])
 @Index(['walletId', 'idempotencyKey'], { unique: true })
+@Index('IDX_wallet_ledger_created', ['createdAt']) // back office: ledger across all wallets by date
 export class WalletLedger {
   @PrimaryGeneratedColumn('uuid')
   id: string;

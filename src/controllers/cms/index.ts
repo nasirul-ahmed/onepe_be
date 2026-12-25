@@ -1,14 +1,22 @@
 import { CmsAuditLogController } from './cms-audit-log.controller';
 import { CmsAuthController } from './cms-auth.controller';
 import {
+  CmsCustomersController,
+  CmsLedgerController,
+  CmsSearchController,
+  CmsTransactionsController,
+} from './cms-back-office.controller';
+import {
   CmsAppServicesController,
   CmsBannersController,
   CmsProviderStatsController,
   CmsSearchItemsController,
 } from './cms-catalogue.controller';
+import { CmsPaymentGatewaysController, CmsRechargeProvidersController } from './cms-payment-config.controller';
+import { CmsDashboardController, CmsReportsController } from './cms-reports.controller';
 import { CmsUsersController } from './cms-users.controller';
 
-/** Every `/cms/*` controller (Phase B). */
+/** Every `/cms/*` controller (Phase B; payment config: Phase C; back office: BO1+). */
 export const CMS_CONTROLLERS = [
   CmsAuthController,
   CmsUsersController,
@@ -17,4 +25,12 @@ export const CMS_CONTROLLERS = [
   CmsSearchItemsController,
   CmsProviderStatsController,
   CmsAuditLogController,
+  CmsPaymentGatewaysController,
+  CmsRechargeProvidersController,
+  CmsSearchController,
+  CmsCustomersController,
+  CmsTransactionsController,
+  CmsLedgerController,
+  CmsDashboardController,
+  CmsReportsController,
 ];

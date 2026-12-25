@@ -118,4 +118,9 @@ export const ErrorMessages: Record<number, string> = {
   [ErrorCodes.CMS_SELF_CHANGE_FORBIDDEN]: 'You cannot change your own role, status or two-factor setup here',
   [ErrorCodes.CMS_LAST_SUPER_ADMIN]: 'At least one active super admin must remain',
   [ErrorCodes.CMS_ENTITY_NOT_FOUND]: 'Not found',
+  [ErrorCodes.CMS_PAYMENT_CONFIG_RULE]: 'This change is not allowed',
+  [ErrorCodes.CMS_PAYMENT_CONFIG_INVALID]: 'The configuration is not valid',
+  [ErrorCodes.CMS_CUSTOMER_ACTION_RULE]: 'This action does not apply to this customer right now.',
+  [ErrorCodes.TOPUPS_UNAVAILABLE]: 'Adding money is temporarily unavailable. Please try again later.',
+  [ErrorCodes.RECHARGES_UNAVAILABLE]: 'Recharges are temporarily unavailable. Please try again later.',
 };

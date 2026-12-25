@@ -54,6 +54,10 @@ export class CashfreeProvider extends BasePaymentProvider {
         order_meta: {
           // Back to the top-up screen, which polls GET /wallet/topup/by-order/:order_id for the server's verdict.
           return_url: `${this.appConfig.frontedBaseURL}/home/wallet-topup?order_id={order_id}`,
+          // Comma-separated Cashfree codes (cc, dc, nb, upi, app); omitted means every method on the account.
+          ...(createPaymentDto.paymentMethods?.length
+            ? { payment_methods: createPaymentDto.paymentMethods.join(',') }
+            : {}),
         },
       };
 

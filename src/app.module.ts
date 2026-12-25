@@ -2,12 +2,14 @@ import { AppConfigModule } from '@configuration/app';
 import { RedisClientConfigModule } from '@configuration/redis-client';
 import { AppServiceModule } from '@modules/app-services/app-services.module';
 import { AuthModule } from '@modules/auth';
+import { BackOfficeModule } from '@modules/back-office/back-office.module';
 import { BannersModule } from '@modules/banners/banners.module';
 import { CmsModule } from '@modules/cms/cms.module';
 import { DatabaseModule } from '@modules/database';
 import { PlansModule } from '@modules/mobile-plans/plans.module';
 import { NotificationModule } from '@modules/notification/notification.module';
 import { PaymentsModule } from '@modules/payments/payments.module';
+import { ProviderModule } from '@modules/provider/provider.module';
 import { SearchModule } from '@modules/search/search.module';
 import { ServiceOrderModule } from '@modules/service-order/service-order.module';
 import { MobileRechargeModule } from '@modules/services/mobile-recharge/mobile-recharge.module';
@@ -62,6 +64,8 @@ import { WebhookController } from './controllers/webhook.controller';
     NotificationModule,
     // Phase B: CMS accounts, sign-in, guard and audit log. Its routes are all under /cms/*.
     CmsModule,
+    BackOfficeModule, // services behind the /cms back-office controllers (BO1+)
+    ProviderModule, // its CMS settings services are used by the /cms/recharge-providers controller
   ],
   controllers: [
     HealthController,

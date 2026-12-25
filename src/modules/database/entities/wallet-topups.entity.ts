@@ -4,6 +4,11 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Update
 
 @Entity('wallet_topups')
 @Index('UQ_wallet_topups_gateway_order_id', ['gatewayOrderId'], { unique: true })
+// Back office (BO1): date-ordered lists, per-customer history, status filters and lookup by gateway payment id.
+@Index('IDX_wallet_topups_created', ['createdAt'])
+@Index('IDX_wallet_topups_user_created', ['userId', 'createdAt'])
+@Index('IDX_wallet_topups_status_created', ['status', 'createdAt'])
+@Index('IDX_wallet_topups_gateway_payment_id', ['gatewayPaymentId'])
 export class WalletTopups {
   @PrimaryGeneratedColumn('uuid')
   id: string;

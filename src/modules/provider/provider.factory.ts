@@ -3,6 +3,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { IServiceProvider } from './interfaces/provider.interface';
 import { ProviderStatsService } from './provider-stats.service';
 import { DemoProvider } from './providers/demo.provider';
+import { RechargeProviderSettingsService } from './recharge-provider-settings.service';
 
 @Injectable()
 export class ProviderFactory implements OnModuleInit {
@@ -13,11 +14,14 @@ export class ProviderFactory implements OnModuleInit {
     private readonly monitor: MonitoringService,
     private readonly demoProvider: DemoProvider,
     private readonly stats: ProviderStatsService,
+    private readonly settings: RechargeProviderSettingsService,
   ) {}
 
   async onModuleInit() {
     // this.register(PDRS);
     this.register(this.demoProvider);
+    // Phase C: on/off and priority come from the CMS; registered adapters seed the table on first boot.
+    await this.settings.start([...this.providerRegistry.keys()]);
 
     await this.refreshLeader();
     this.monitor.debug(`Provider leader on start: ${this.leaderId}`);
@@ -39,6 +43,28 @@ export class ProviderFactory implements OnModuleInit {
     const provider = this.providerRegistry.get(_providerId ?? this.leaderId) ?? [...this.providerRegistry.values()][0];
     if (!provider) throw new Error('No provider available');
     return provider;
+  }
+
+  /**
+   * The provider for a NEW recharge: registered and switched on in the CMS, lowest priority number first; among
+   * equals, the one with the best recent success rate. Undefined when every provider is switched off.
+   * Orders already taken never come through here: status checks use find() with the order's own providerId.
+   */
+  forNewOrder(): IServiceProvider | undefined {
+    const candidates = this.settings.all().filter((s) => s.isActive && this.providerRegistry.has(s.code));
+    if (!candidates.length) return undefined;
+    const top = candidates.filter((s) => s.priority === candidates[0].priority);
+    const chosen = top.find((s) => s.code === this.leaderId) ?? top[0];
+    return this.providerRegistry.get(chosen.code);
+  }
+
+  /** Whether a new recharge could start right now; checked before any money is held. */
+  canTakeNewOrders(): boolean {
+    return this.forNewOrder() !== undefined;
+  }
+
+  isRegistered(code: string): boolean {
+    return this.providerRegistry.has(code);
   }
 
   /**

@@ -48,11 +48,14 @@ Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy t
 | Phone OTP login, sessions, refresh, logout | Working for dev/demo | Fixed OTP only with `OTP_DEV_BYPASS` (dev/test); no SMS provider yet, so no production login (M12.7) |
 | User profile and preferences (saved contacts, notification prefs, theme, language) | Working | |
 | Wallet (balance, history) | Working | Integer paise, pessimistic row locks |
-| Wallet top-up via payment gateway | Working | Gateway from `PAYMENTS_DEFAULT_GATEWAY`; demo gateway for local demos (M5); Cashfree and Razorpay adapters exist but are untested without keys |
+| Wallet top-up via payment gateway | Working | Default gateway, on/off and limits set in the CMS (`payment_gateways`, Phase C); demo gateway for local demos (M5); Cashfree and Razorpay adapters exist but are untested without keys |
 | Mobile recharge (initiate, status, operator detection) | Working with the demo provider only | No real recharge provider integrated yet |
 | Service orders (history, provider stats) | Working | |
 | Mobile plans catalogue | Working | Data comes from a monthly sync, but the sync job is not enabled (see Known gaps) |
 | Banners, service catalogue, search | Working | Edited from the CMS only (`/cms/*`); the app reads them |
+| Back office: customers, transactions, ledger (BO1) | Working | Read-only money views, CSV export, suspend and sign-out from the CMS. [docs/bo1-customers-transactions-ledger.md](../docs/bo1-customers-transactions-ledger.md) |
+| Back office: dashboard and daily report (BO2) | Working | Live figures, 30-day trends, warnings; each IST day frozen in `daily_money_snapshots` by an hourly job. [docs/bo2-dashboard-daily-report.md](../docs/bo2-dashboard-daily-report.md) |
+| Gateway and recharge provider settings (Phase C) | Working | Edited in the CMS; secrets stay in env. [docs/phase-c-payment-config.md](../docs/phase-c-payment-config.md) |
 | Admin CMS (Phase B) | Working | Email + password + mandatory TOTP, roles, insert-only audit log, `onepe_admin` app. [docs/phase-b-cms.md](../docs/phase-b-cms.md) |
 | Notifications (push, in-app, email, SMS channels) | Partly in use | Push is queued for login alerts, new-device logins, wallet credited, payment failed or refunded. Nothing notifies about recharge results |
 | Referrals / invitations | Parked | Compiles but is not wired into the app; code paths throw `NotImplementedException` |
@@ -162,6 +165,19 @@ Writes to these moved to the CMS in Phase B.
 | `GET /cms/search-items` | Any | All search items |
 | `POST /cms/search-items`, `PATCH`, `DELETE /cms/search-items/:id` | super_admin, admin, editor | Create, edit, delete |
 | `GET /cms/provider-stats` | Any | Recharge provider success rates |
+| `GET /cms/payment-gateways` | Any | Gateways, whether each can run and why not, settings, and the settings structure |
+| `PATCH /cms/payment-gateways/:name`, `POST /cms/payment-gateways/:name/make-default` | super_admin, admin | On/off (successor needed when switching off the default), name, order; make default |
+| `POST /cms/payment-gateways/:name/config/validate`, `PUT /cms/payment-gateways/:name/config` | super_admin, admin | Check or save a gateway's settings (limits, Cashfree payment methods) |
+| `GET /cms/search?q=` | Any | Exact search by phone or any money reference |
+| `GET /cms/customers`, `GET /cms/customers/:id` | Any | Customers (keyset pages) and one customer's wallet, ledger, transactions, devices, staff actions |
+| `POST /cms/customers/:id/suspend`, `/unsuspend`, `/revoke-sessions` | super_admin, admin | Account actions with a reason; audited |
+| `GET /cms/transactions`, `GET /cms/transactions/topup/:id`, `GET /cms/transactions/recharge/:id` | Any | Top-ups and recharges in one list (paise), with detail |
+| `GET /cms/ledger` | Any | Wallet ledger across wallets |
+| `GET /cms/transactions/export`, `GET /cms/ledger/export` | super_admin, admin | CSV, up to 50,000 rows; audited |
+| `GET /cms/dashboard` | Any | Today live vs yesterday and the 7-day average, 30-day series, gateway/operator split, pending work, warnings (cached 60 s) |
+| `GET /cms/reports/daily?date=` | Any | One IST day: frozen snapshot, or live for today |
+| `POST /cms/reports/daily/:date/rebuild` | super_admin | Recompute a past day's figures (keeps "owed to users"); audited |
+| `GET /cms/recharge-providers`, `PATCH /cms/recharge-providers/:code` | Any; editing super_admin, admin | Providers with priority and stats; on/off, name, priority |
 | `GET`, `POST /cms/users`, `PATCH /cms/users/:id`, `POST /cms/users/:id/reset-totp` | super_admin | CMS accounts: create, role/status/name/password, reset 2FA |
 | `GET /cms/audit-log` | super_admin | Audit entries, newest first, filter by entity type/action |
 
@@ -200,8 +216,9 @@ Notifications go through a BullMQ queue (up to 3 attempts, exponential backoff).
 ## Data model
 
 - **Users and access:** `users`, `otps`, `user_devices`, `user_preferences`, `user_sessions`
-- **CMS:** `cms_users` (bcrypt password, encrypted TOTP secret, lockout), `cms_sessions`, `cms_audit_log` (insert-only, enforced by a trigger)
-- **Money:** `wallets`, `wallet_ledger` (one entry per balance change, with the balance after), `transactions`, `wallet_topups`, `payment_gateways`
+- **CMS:** `cms_users` (bcrypt password, encrypted TOTP secret, lockout), `cms_sessions`, `cms_audit_log` (insert-only, enforced by a trigger), `daily_money_snapshots` (one row per IST day, BO2)
+- **Money:** `wallets`, `wallet_ledger` (one entry per balance change, with the balance after), `transactions`, `wallet_topups`
+- **Settings:** `payment_gateways` (on/off, single default, `config` jsonb with no secrets), `recharge_providers` (on/off, priority)
 - **Orders:** `service_orders`, `operator_circles`, `mobile_plans`
 - **Content:** `app_banners`, `app_services`, `search_items`
 - **Notifications:** `notifications`
@@ -217,7 +234,7 @@ Money rules that matter when touching this code:
 | Integration | Used for | Status |
 |---|---|---|
 | Cashfree | Wallet top-ups, webhook | In use (sandbox or production by `CASHFREE_ENV`) |
-| Razorpay | Adapter and webhook | Implemented; top-ups currently always use Cashfree |
+| Razorpay | Adapter and webhook | Implemented; used for top-ups when it is the default gateway in the CMS and its keys are set |
 | Firebase Cloud Messaging | Push notifications | Optional; enabled by config |
 | Plans API | Monthly mobile plan sync | Client written; sync job not running |
 | MNP lookup API | Operator detection for a number | In use when configured |

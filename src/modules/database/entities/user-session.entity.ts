@@ -13,6 +13,7 @@ export enum SessionRevokeReason {
   REMOTE = 'remote', // signed out from another device's session list
   REUSE_DETECTED = 'reuse_detected',
   USER_BLOCKED = 'user_blocked',
+  CMS_ADMIN = 'cms_admin', // signed out everywhere by staff from the CMS (back office BO1)
 }
 
 /**

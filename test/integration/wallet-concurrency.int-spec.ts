@@ -539,7 +539,10 @@ describe('Wallet money operations under concurrency (M9)', () => {
     async function unclaimedOrder() {
       const { userId, accessToken } = await loginAs(app);
       await credit(userId, 100_000, `seed_${userId}`);
-      jest.spyOn(app.get(ProviderFactory), 'resolve').mockImplementationOnce(() => {
+      // Phase C: initiate checks canTakeNewOrders(); the processor picks with forNewOrder(), which "dies" here.
+      const factory = app.get(ProviderFactory);
+      jest.spyOn(factory, 'canTakeNewOrders').mockReturnValueOnce(true);
+      jest.spyOn(factory, 'forNewOrder').mockImplementationOnce(() => {
         throw new Error('process died before claiming');
       });
       const res = await initiateRecharge(app, accessToken, {

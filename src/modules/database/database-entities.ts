@@ -3,11 +3,14 @@ import { Banner } from './entities/banner.entity';
 import { CmsAuditLog } from './entities/cms-audit-log.entity';
 import { CmsSession } from './entities/cms-session.entity';
 import { CMSUser } from './entities/cms-user.entity';
+import { DailyMoneySnapshot } from './entities/daily-money-snapshot.entity';
 import { MobilePlan } from './entities/mobile-plan.entity';
 import { Notification } from './entities/notification.entity';
 import { OperatorCircle } from './entities/operator-circle.entity';
 import { OTP } from './entities/otp.entity';
+import { PaymentGatewayEntity } from './entities/payment-gateway.entity';
 import { PaymentWebhookEvent } from './entities/payment-webhook-event.entity';
+import { RechargeProviderEntity } from './entities/recharge-provider.entity';
 import { SearchItem } from './entities/search-item.entity';
 import { ServiceOrder } from './entities/service-order.entity';
 import { Transaction } from './entities/transaction.entity';
@@ -45,4 +48,7 @@ export const DATABASE_ENTITIES = [
   CMSUser,
   CmsSession,
   CmsAuditLog,
+  PaymentGatewayEntity,
+  RechargeProviderEntity,
+  DailyMoneySnapshot,
 ];

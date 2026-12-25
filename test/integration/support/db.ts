@@ -3,6 +3,8 @@ import { User } from '@modules/database/entities/user.entity';
 import { WalletLedger } from '@modules/database/entities/wallet-ledger.entity';
 import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
 import { Wallet } from '@modules/database/entities/wallet.entity';
+import { PaymentGatewaySettingsService } from '@modules/payments/payment-gateway-settings.service';
+import { RechargeProviderSettingsService } from '@modules/provider/recharge-provider-settings.service';
 import { UsersService } from '@modules/users/users.service';
 import { INestApplication } from '@nestjs/common';
 import Redis from 'ioredis';
@@ -34,11 +36,14 @@ export async function truncateAllTables(app: INestApplication): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
       await ds.query(sql);
-      return;
+      break;
     } catch (error) {
       if ((error as { code?: string }).code !== '40P01' || attempt === 3) throw error;
     }
   }
+  // Phase C settings live in memory and are re-seeded from env/adapters when their table is empty, as on first boot.
+  await app.get(PaymentGatewaySettingsService).refresh();
+  await app.get(RechargeProviderSettingsService).refresh();
 }
 
 /**

@@ -34,6 +34,8 @@ export const ORDER_TRANSITIONS: Record<ServiceOrderStatus, ServiceOrderStatus[]>
 @Index(['serviceType', 'status'])
 @Index(['providerReferenceId'])
 @Index(['transactionId'])
+@Index('IDX_service_orders_created', ['createdAt']) // back office: all orders by date
+@Index('IDX_service_orders_status_created', ['status', 'createdAt']) // back office: pending queue, status filters
 export class ServiceOrder {
   @PrimaryColumn()
   id: string; // SO_{uuid} — caller generates

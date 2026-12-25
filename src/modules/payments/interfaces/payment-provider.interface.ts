@@ -16,6 +16,8 @@ export interface CreatePayment {
   customerPhone?: string;
   customerEmail?: string;
   phone?: string;
+  /** Checkout methods to offer (CMS gateway config). Empty or missing: all. Only Cashfree enforces it. */
+  paymentMethods?: string[];
 }
 export interface CreateOrderResult {
   key: string;

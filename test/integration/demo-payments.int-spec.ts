@@ -286,6 +286,8 @@ describe('Demo payment gateway boot guards', () => {
   function bootWith(overrides: Record<string, string | undefined>): string {
     const root = resolve(__dirname, '../..');
     const env: Record<string, string> = { ...process.env, ...TEST_ENV } as Record<string, string>;
+    // Only the guard under test may refuse: the dev-OTP guard would otherwise stop production boots first.
+    env.OTP_DEV_BYPASS = 'false';
     for (const [key, value] of Object.entries(overrides)) {
       if (value === undefined) delete env[key];
       else env[key] = value;
@@ -336,6 +338,7 @@ describe('Demo payment gateway boot guards', () => {
         payments,
         appConfig,
         monitoring,
+        { useSeed: jest.fn(), defaultName: () => undefined, get: () => undefined } as never,
       );
     }
 
@@ -364,6 +367,15 @@ describe('Demo payment gateway boot guards', () => {
       const factory = build({ demo: false, env: 'production' });
       expect(factory.isAvailable(PaymentGateway.DEMO)).toBe(false);
       expect(factory.availableGateways()).toEqual([PaymentGateway.CASHFREE]);
+    });
+
+    it('explains why an unloaded gateway cannot run, for the CMS (Phase C)', () => {
+      const factory = build({ demo: false, env: 'production' });
+      expect(factory.unavailableReason(PaymentGateway.DEMO)).toMatch(
+        /PAYMENTS_DEMO_ENABLED=true and NODE_ENV=development or test/,
+      );
+      expect(factory.unavailableReason(PaymentGateway.RAZORPAY)).toBe('No razorpay credentials in env');
+      expect(factory.unavailableReason(PaymentGateway.CASHFREE)).toBeUndefined();
     });
   });
 });

@@ -24,6 +24,7 @@ import { Queue } from 'bullmq';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { PaymentProviderFactory } from './factories/payment-provider.factory';
 import { CreateOrderResult, CreatePayment, WebhookResult } from './interfaces/payment-provider.interface';
+import { PaymentGatewaySettingsService } from './payment-gateway-settings.service';
 
 export interface CreateOrderResponse extends CreateOrderResult {
   topupId?: string;
@@ -75,6 +76,7 @@ export class PaymentsService {
     private readonly monitoring: MonitoringService,
     private readonly redlock: RedlockClient,
     private readonly providerFactory: PaymentProviderFactory,
+    private readonly gatewaySettings: PaymentGatewaySettingsService,
     @InjectQueue(NOTIFICATION_QUEUE) private readonly notificationQueue: Queue,
     @InjectRepository(WalletTopups) private readonly walletTopupRepository: Repository<WalletTopups>,
     @InjectRepository(PaymentWebhookEvent) private readonly webhookEventRepository: Repository<PaymentWebhookEvent>,
@@ -132,7 +134,22 @@ export class PaymentsService {
    * returns, which is after gatewayOrderId is stored, so a webhook cannot arrive before the row can be matched.
    */
   async createOrder(createPaymentDto: CreatePayment): Promise<CreateOrderResponse> {
-    const provider = this.providerFactory.get(createPaymentDto.gateway);
+    // Switched off in the CMS, or no credentials: refused before any row exists (503, nothing to clean up).
+    const provider = this.providerFactory.forNewTopup(createPaymentDto.gateway);
+
+    // The gateway's CMS limits sit inside the app-wide ₹1–₹50,000 checked by the controller.
+    const config = this.gatewaySettings.get(createPaymentDto.gateway)?.config;
+    if (config) {
+      const { minAmountPaise, maxAmountPaise } = config.limits;
+      if (createPaymentDto.amount < minAmountPaise || createPaymentDto.amount > maxAmountPaise) {
+        throw new NotValidClientError({
+          context: 'PaymentsService.createOrder',
+          code: ErrorCodes.INVALID_AMOUNT,
+          message: `Amount must be between ${formatPaise(minAmountPaise)} and ${formatPaise(maxAmountPaise)}.`,
+        });
+      }
+      createPaymentDto = { ...createPaymentDto, paymentMethods: config.checkout.paymentMethods };
+    }
 
     const payment = await this.walletTopupRepository.save(
       this.walletTopupRepository.create({

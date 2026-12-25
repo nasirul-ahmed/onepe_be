@@ -25,7 +25,7 @@ export class ProviderStatsService {
       .multi()
       .hincrby(key, 'attempts', 1)
       .hincrby(key, 'successes', 1)
-      .expire(key, 0)
+      .expire(key, WINDOW_SECONDS) // was 0, which deleted the counters on every success
       .exec();
   }
 

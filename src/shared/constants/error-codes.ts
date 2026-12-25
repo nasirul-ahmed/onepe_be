@@ -39,6 +39,8 @@ export const ErrorCodes = {
   INVALID_OPERATOR: 5001,
   INVALID_AMOUNT: 5002,
   SERVICE_UNAVAILABLE: 5003,
+  /** Every recharge provider is switched off in the CMS (Phase C). Nothing was held. */
+  RECHARGES_UNAVAILABLE: 5004,
 
   // Auth Error Codes
   UNAUTHORIZED: 6000,
@@ -102,6 +104,8 @@ export const ErrorCodes = {
   PAYMENT_CREATION_FAILED: 11007,
   PAYMENT_VERIFICATION_FAILED: 11008,
   PAYMENT_REFUND_FAILED: 11009,
+  /** The default gateway is switched off in the CMS or has no credentials (Phase C). */
+  TOPUPS_UNAVAILABLE: 11010,
 
   // Transaction errors (2000-2999)
   PAYMENT_TRANSACTION_NOT_FOUND: 12001,
@@ -139,6 +143,9 @@ export const ErrorCodes = {
   CMS_SELF_CHANGE_FORBIDDEN: 17009,
   CMS_LAST_SUPER_ADMIN: 17010,
   CMS_ENTITY_NOT_FOUND: 17011,
+  CMS_PAYMENT_CONFIG_RULE: 17012,
+  CMS_PAYMENT_CONFIG_INVALID: 17013,
+  CMS_CUSTOMER_ACTION_RULE: 17014,
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

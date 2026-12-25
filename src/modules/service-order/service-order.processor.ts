@@ -57,9 +57,14 @@ export class ServiceOrderProcessor {
       return;
     }
 
-    // Get API Service Provider based on their succes rate.
-    // Or pass specific Provider ID to directly access them and use them.
-    const provider = this.providerFactory.resolve();
+    // The provider for new orders: switched on in the CMS, by priority, then recent success rate (Phase C).
+    const provider = this.providerFactory.forNewOrder();
+    if (!provider) {
+      // Every provider was switched off after this order was placed. It stays INITIATED, never reached a provider,
+      // and the expiry sweep releases its hold and fails it (M9.9).
+      this.monitor.warn(`Order ${orderId} not sent: no recharge provider is switched on`);
+      return;
+    }
 
     // Claim the order in one conditional UPDATE: a duplicate event, or a second instance, finds it already
     // claimed and stops here, so the provider is called once. providerId is saved now, before the call, so

@@ -1,12 +1,14 @@
 import { ServiceOrderStatus, ServiceType } from '@modules/database/entities/service-order.entity';
 import { ServiceOrderRepository } from '@modules/database/repositories/service-order.repository';
+import { ProviderFactory } from '@modules/provider/provider.factory';
 import { ServiceOrderService } from '@modules/service-order/service-order.service';
 import { MonitoringService } from '@monitoring';
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { ErrorMessages } from '@shared/constants/error-messages';
 import { SERVICE_ORDER_PROCESS_EVENT } from '@shared/constants/events';
+import { ClientError } from '@shared/errors/client/client.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { rupeesToPaise } from '@shared/helpers/money';
 import { MobileRechargeMetadata } from '@shared/interfaces/ServicesMetadata';
@@ -26,9 +28,20 @@ export class MobileRechargeService {
     private readonly eventEmitter: EventEmitter2,
     private readonly orderRepo: ServiceOrderRepository,
     private readonly dataSource: DataSource,
+    private readonly providers: ProviderFactory,
   ) {}
 
   async initiate(dto: InitiateRechargeDto, userId: string): Promise<{ orderId: string }> {
+    // Every provider switched off in the CMS: refuse before holding any money (Phase C).
+    if (!this.providers.canTakeNewOrders()) {
+      throw new ClientError({
+        context: MobileRechargeService.name,
+        code: ErrorCodes.RECHARGES_UNAVAILABLE,
+        httpCode: HttpStatus.SERVICE_UNAVAILABLE,
+        public: { message: ErrorMessages[ErrorCodes.RECHARGES_UNAVAILABLE] },
+      });
+    }
+
     // The charged amount comes from the plan row, never from the request. The plan must also belong to
     // the operator/circle the caller claims, otherwise a ₹19 plan id could be paired with any operator.
     const plan = await this.plansService.getPlanById(dto.planId);

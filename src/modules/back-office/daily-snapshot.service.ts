@@ -1,0 +1,194 @@
+import type { SnapshotSplit } from '@modules/database/entities/daily-money-snapshot.entity';
+import { Injectable } from '@nestjs/common';
+import { DataSource, EntityManager } from 'typeorm';
+import { badFilter, istDayStartUtc, istToday, toNumber } from './back-office-sql';
+import { addDays, DayFigures, MetricsService, rate } from './metrics.service';
+
+/** A snapshot row as the back office uses it: money in paise, times as ISO text. */
+export interface Snapshot {
+  date: string;
+  figures: DayFigures;
+  gateways: SnapshotSplit[];
+  operators: SnapshotSplit[];
+  owedToUsersPaise: number | null;
+  heldPaise: number | null;
+  owedCapturedAt: string | null;
+  capturedAt: string;
+  capturedBy: string;
+  rebuiltAt: string | null;
+}
+
+const SELECT_SNAPSHOT = `
+  SELECT date::text AS date, "owedToUsersPaise", "heldPaise",
+         to_char("owedCapturedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "owedCapturedAt",
+         "topupCount", "topupSuccessCount", "topupFailedCount", "topupRefundedCount", "topupPendingCount",
+         "topupSuccessPaise", "rechargeCount", "rechargeSuccessCount", "rechargeFailedCount", "rechargePendingCount",
+         "rechargeSuccessPaise", "flaggedTopupCount", "newUsers", "activeUsers", "byGateway", "byOperator",
+         to_char("capturedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "capturedAt", "capturedBy",
+         to_char("rebuiltAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "rebuiltAt"
+    FROM daily_money_snapshots`;
+
+/** Columns recomputed from the source tables; a rebuild replaces these and never the "owed" ones. */
+const FLOW_COLUMNS = [
+  'topupCount',
+  'topupSuccessCount',
+  'topupFailedCount',
+  'topupRefundedCount',
+  'topupPendingCount',
+  'topupSuccessPaise',
+  'rechargeCount',
+  'rechargeSuccessCount',
+  'rechargeFailedCount',
+  'rechargePendingCount',
+  'rechargeSuccessPaise',
+  'flaggedTopupCount',
+  'newUsers',
+  'activeUsers',
+  'byGateway',
+  'byOperator',
+] as const;
+
+/** Parameters in the order `compute` returns them. */
+const INSERT_SQL = `
+  INSERT INTO daily_money_snapshots
+         (date, "owedToUsersPaise", "heldPaise", "owedCapturedAt", ${FLOW_COLUMNS.map((c) => `"${c}"`).join(', ')},
+          "capturedBy")
+  VALUES ($1::date, $2, $3, CASE WHEN $4::boolean THEN now() END, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+          $16, $17, $18, $19::jsonb, $20::jsonb, $21)`;
+
+/**
+ * Back office BO2.2 (docs/plan-cms-back-office-lean.md, D6): freezes each IST day's figures once it is over.
+ *
+ * The primary key on `date` is what makes capture safe to repeat: every instance's scheduler may try at once, and
+ * `ON CONFLICT DO NOTHING` keeps the first row, so no Redis lock is needed. Nothing here moves money.
+ */
+@Injectable()
+export class DailySnapshotService {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly metrics: MetricsService,
+  ) {}
+
+  /** Writes `day`'s snapshot unless one exists. Returns true when this call wrote it. */
+  async capture(day: string, capturedBy: string): Promise<boolean> {
+    this.assertOver(day);
+    const params = await this.compute(day, capturedBy);
+    const rows = await this.dataSource.query(`${INSERT_SQL} ON CONFLICT (date) DO NOTHING RETURNING date`, params);
+    return rows.length > 0;
+  }
+
+  /** Captures yesterday (IST) if nobody has yet: what the hourly scheduler calls. */
+  async captureYesterdayIfMissing(): Promise<boolean> {
+    const yesterday = addDays(istToday(), -1);
+    if (await this.exists(yesterday)) return false;
+    return this.capture(yesterday, 'scheduler');
+  }
+
+  /**
+   * Recomputes a past day's flow figures from the source tables (super admin, audited by the caller in `m`). Keeps
+   * the original "owed" figures: they can't be recomputed later. BO4 will refuse days already bank-checked.
+   */
+  async rebuild(day: string, actorId: string, m: EntityManager): Promise<{ before: Snapshot | null; after: Snapshot }> {
+    this.assertOver(day);
+    const before = await this.read(day, m);
+    const params = await this.compute(day, actorId);
+    const updates = FLOW_COLUMNS.map((c) => `"${c}" = EXCLUDED."${c}"`).join(', ');
+    await m.query(`${INSERT_SQL} ON CONFLICT (date) DO UPDATE SET ${updates}, "rebuiltAt" = now()`, params);
+    return { before, after: (await this.read(day, m))! };
+  }
+
+  async read(day: string, manager: EntityManager | DataSource = this.dataSource): Promise<Snapshot | null> {
+    const [row] = await manager.query(`${SELECT_SNAPSHOT} WHERE date = $1::date`, [day]);
+    return row ? toSnapshot(row) : null;
+  }
+
+  async readRange(from: string, to: string): Promise<Snapshot[]> {
+    const rows = await this.dataSource.query(
+      `${SELECT_SNAPSHOT} WHERE date BETWEEN $1::date AND $2::date ORDER BY date`,
+      [from, to],
+    );
+    return rows.map(toSnapshot);
+  }
+
+  async exists(day: string): Promise<boolean> {
+    const rows = await this.dataSource.query(`SELECT 1 FROM daily_money_snapshots WHERE date = $1::date`, [day]);
+    return rows.length > 0;
+  }
+
+  /** Only finished IST days can be frozen. */
+  private assertOver(day: string): void {
+    istDayStartUtc(day); // validates the format and the calendar date
+    if (day >= istToday()) throw badFilter('Only days that are over can be captured or rebuilt.');
+  }
+
+  /**
+   * Reads the day's figures and, when the day is yesterday, the wallet totals as they stand now (the closest to the
+   * day's end we can get). For an older day the totals would describe a later moment, so they stay null.
+   */
+  private async compute(day: string, capturedBy: string): Promise<unknown[]> {
+    const [figures, splits] = await Promise.all([this.metrics.figuresForDay(day), this.metrics.splits(day, day)]);
+    const captureOwed = day === addDays(istToday(), -1);
+    const owed = captureOwed ? await this.metrics.owedNow() : null;
+    const { topups: t, recharges: r } = figures;
+    return [
+      day,
+      owed?.balancePaise ?? null,
+      owed?.heldPaise ?? null,
+      captureOwed,
+      t.count,
+      t.success,
+      t.failed,
+      t.refunded,
+      t.pending,
+      t.successPaise,
+      r.count,
+      r.success,
+      r.failed,
+      r.pending,
+      r.successPaise,
+      figures.flaggedTopups,
+      figures.newUsers,
+      figures.activeUsers,
+      JSON.stringify(splits.gateways),
+      JSON.stringify(splits.operators),
+      capturedBy,
+    ];
+  }
+}
+
+function toSnapshot(row: Record<string, any>): Snapshot {
+  const t = {
+    count: row.topupCount,
+    success: row.topupSuccessCount,
+    failed: row.topupFailedCount,
+    refunded: row.topupRefundedCount,
+    pending: row.topupPendingCount,
+    successPaise: toNumber(row.topupSuccessPaise),
+  };
+  const r = {
+    count: row.rechargeCount,
+    success: row.rechargeSuccessCount,
+    failed: row.rechargeFailedCount,
+    pending: row.rechargePendingCount,
+    successPaise: toNumber(row.rechargeSuccessPaise),
+  };
+  return {
+    date: row.date,
+    figures: {
+      date: row.date,
+      topups: { ...t, successRate: rate(t.success, t.success + t.failed + t.refunded) },
+      recharges: { ...r, successRate: rate(r.success, r.success + r.failed) },
+      flaggedTopups: row.flaggedTopupCount,
+      newUsers: row.newUsers,
+      activeUsers: row.activeUsers,
+    },
+    gateways: row.byGateway ?? [],
+    operators: row.byOperator ?? [],
+    owedToUsersPaise: row.owedToUsersPaise === null ? null : toNumber(row.owedToUsersPaise),
+    heldPaise: row.heldPaise === null ? null : toNumber(row.heldPaise),
+    owedCapturedAt: row.owedCapturedAt,
+    capturedAt: row.capturedAt,
+    capturedBy: row.capturedBy,
+    rebuiltAt: row.rebuiltAt,
+  };
+}
