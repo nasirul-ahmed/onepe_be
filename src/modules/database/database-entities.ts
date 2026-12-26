@@ -1,6 +1,8 @@
 import { AppService } from './entities/app-service';
 import { Banner } from './entities/banner.entity';
 import { CmsAuditLog } from './entities/cms-audit-log.entity';
+import { CmsMoneyAction } from './entities/cms-money-action.entity';
+import { CmsOwnerAlert } from './entities/cms-owner-alert.entity';
 import { CmsSession } from './entities/cms-session.entity';
 import { CMSUser } from './entities/cms-user.entity';
 import { DailyMoneySnapshot } from './entities/daily-money-snapshot.entity';
@@ -51,4 +53,6 @@ export const DATABASE_ENTITIES = [
   PaymentGatewayEntity,
   RechargeProviderEntity,
   DailyMoneySnapshot,
+  CmsOwnerAlert,
+  CmsMoneyAction,
 ];

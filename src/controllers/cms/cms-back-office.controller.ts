@@ -75,7 +75,7 @@ export class CmsCustomersController {
       actor,
       'customer.suspend',
       'customer',
-      (m) => this.customers.act(id, 'suspend', body.reason, m),
+      (m) => this.customers.act(id, 'suspend', body.reason, actor, m),
       // Clears pre-Phase-A Redis sessions too; the database sessions were revoked in the transaction.
       () => this.sessions.revokeAll(id, SessionRevokeReason.USER_BLOCKED),
     );
@@ -90,7 +90,7 @@ export class CmsCustomersController {
     @CurrentCmsActor() actor: CmsActor,
   ) {
     return this.audit.audited(actor, 'customer.unsuspend', 'customer', (m) =>
-      this.customers.act(id, 'unsuspend', body.reason, m),
+      this.customers.act(id, 'unsuspend', body.reason, actor, m),
     );
   }
 
@@ -106,7 +106,7 @@ export class CmsCustomersController {
       actor,
       'customer.revoke_sessions',
       'customer',
-      (m) => this.customers.act(id, 'revoke_sessions', body.reason, m),
+      (m) => this.customers.act(id, 'revoke_sessions', body.reason, actor, m),
       () => this.sessions.revokeAll(id, SessionRevokeReason.CMS_ADMIN),
     );
   }

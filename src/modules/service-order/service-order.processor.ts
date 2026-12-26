@@ -30,6 +30,16 @@ const NEEDS_RECONCILIATION: readonly unknown[] = [
 ];
 const needsReconciliation = (error: unknown) => NEEDS_RECONCILIATION.includes((error as { code?: unknown })?.code);
 
+/** A manual settlement that would not be a clean, single settle of an open order. Nothing was changed. */
+export class ManualSettleRefused extends Error {}
+
+/**
+ * A recharge may be settled by hand only once the system has stopped working on it: parked (retries used up), or
+ * older than this. Younger, the first provider call may still be in flight; settling then could pay out a recharge the
+ * provider is about to deliver, or debit one it is about to fail. Well past the 90 s automatic window.
+ */
+export const MANUAL_SETTLE_MIN_AGE_MINUTES = 10;
+
 @Injectable()
 export class ServiceOrderProcessor {
   constructor(
@@ -111,32 +121,104 @@ export class ServiceOrderProcessor {
   // Called by processor AND scheduler — shared finalization.
   /** Confirms the hold and marks the order SUCCESS in one transaction. Safe to call again for the same order. */
   async finalizeSuccess(orderId: string, providerReferenceId?: string): Promise<void> {
-    await this.finalize(orderId, ServiceOrderStatus.SUCCESS, async (order, manager) => {
-      await this.walletService.confirmHold(order.transactionId, providerReferenceId, order.providerId, manager);
-      return this.orderRepo.transition(
-        orderId,
-        OPEN_STATUSES,
-        {
-          status: ServiceOrderStatus.SUCCESS,
-          completedAt: new Date(),
-          ...(providerReferenceId && { providerReferenceId }),
-        },
-        manager,
-      );
-    });
+    await this.finalize(orderId, ServiceOrderStatus.SUCCESS, (order, manager) =>
+      this.applySuccess(order, providerReferenceId, manager).then((r) => r.moved),
+    );
   }
 
   /** Releases the hold and marks the order FAILED in one transaction. Safe to call again for the same order. */
   async finalizeFailed(orderId: string, reason: string): Promise<void> {
-    await this.finalize(orderId, ServiceOrderStatus.FAILED, async (order, manager) => {
-      await this.walletService.releaseHold(order.transactionId, reason, manager);
-      return this.orderRepo.transition(
-        orderId,
-        OPEN_STATUSES,
-        { status: ServiceOrderStatus.FAILED, failureReason: reason },
-        manager,
+    await this.finalize(orderId, ServiceOrderStatus.FAILED, (order, manager) =>
+      this.applyFailure(order, reason, manager).then((r) => r.moved),
+    );
+  }
+
+  /**
+   * Back office BO3.4: settles an open order on a person's decision (after a second person approved it), inside the
+   * caller's transaction so the money-action row, the wallet change, the order status, the audit row and the owner
+   * alert commit together. Same steps and lock order as `finalize` (wallet row, then order row).
+   *
+   * Moves money exactly once or not at all: anything other than a clean settle of a PROCESSING/PENDING order throws
+   * ManualSettleRefused, and the caller's transaction rolls back (the hold-ledger idempotency keys and the conditional
+   * order update are the guards). Provider stats are not touched: this is not the provider's answer.
+   */
+  async settleManually(
+    orderId: string,
+    target: ServiceOrderStatus.SUCCESS | ServiceOrderStatus.FAILED,
+    input: { reason: string; providerReferenceId?: string },
+    manager: EntityManager,
+  ): Promise<{ previousStatus: ServiceOrderStatus; holdApplied: boolean }> {
+    const order = await manager.findOneBy(ServiceOrder, { id: orderId });
+    if (!order) throw new ManualSettleRefused('The recharge no longer exists.');
+    if (!OPEN_STATUSES.includes(order.status)) {
+      throw new ManualSettleRefused(`The recharge is already ${order.status}; nothing was changed.`);
+    }
+    const ageMs = Date.now() - order.createdAt.getTime(); // timestamptz: a true instant, no time-zone drift
+    if (order.retryCount < MAX_RETRIES && ageMs < MANUAL_SETTLE_MIN_AGE_MINUTES * 60_000) {
+      throw new ManualSettleRefused(
+        `The system is still working on this recharge; it can be settled by hand once it is parked or ${MANUAL_SETTLE_MIN_AGE_MINUTES} minutes old.`,
       );
+    }
+    if (
+      input.providerReferenceId &&
+      order.providerReferenceId &&
+      order.providerReferenceId !== input.providerReferenceId
+    ) {
+      throw new ManualSettleRefused('The recharge already has a different provider reference; nothing was changed.');
+    }
+
+    let outcome: { moved: boolean; holdApplied: boolean };
+    try {
+      outcome =
+        target === ServiceOrderStatus.SUCCESS
+          ? await this.applySuccess(order, input.providerReferenceId, manager)
+          : await this.applyFailure(order, `Marked failed by staff: ${input.reason}`.slice(0, 500), manager);
+    } catch (error) {
+      if (!needsReconciliation(error)) throw error;
+      throw new ManualSettleRefused(
+        'The wallet hold for this recharge already ended the other way; nothing was changed. Reconcile it by hand.',
+      );
+    }
+    if (!outcome.moved) {
+      throw new ManualSettleRefused('The system settled this recharge at the same moment; nothing was changed.');
+    }
+
+    this.monitor.warn(`${order.serviceType} Order ${orderId} ${target} by manual settlement`, {
+      context: ServiceOrderProcessor.name,
+      data: { orderId },
     });
+    return { previousStatus: order.status, holdApplied: outcome.holdApplied };
+  }
+
+  private async applySuccess(order: ServiceOrder, providerReferenceId: string | undefined, manager: EntityManager) {
+    const hold = await this.walletService.confirmHold(
+      order.transactionId,
+      providerReferenceId,
+      order.providerId,
+      manager,
+    );
+    const moved = await this.orderRepo.transition(
+      order.id,
+      OPEN_STATUSES,
+      {
+        status: ServiceOrderStatus.SUCCESS,
+        completedAt: new Date(),
+        ...(providerReferenceId && { providerReferenceId }),
+      },
+      manager,
+    );
+    return { moved, holdApplied: hold.applied };
+  }
+
+  private async applyFailure(order: ServiceOrder, reason: string, manager: EntityManager) {
+    const hold = await this.walletService.releaseHold(order.transactionId, reason, manager);
+    const moved = await this.orderRepo.transition(
+      order.id,
+      OPEN_STATUSES,
+      { status: ServiceOrderStatus.FAILED, failureReason: reason },
+      manager,
+    );
+    return { moved, holdApplied: hold.applied };
   }
 
   /**
@@ -228,7 +310,8 @@ export class ServiceOrderProcessor {
       code === ErrorCodes.HOLD_STATE_CONFLICT
         ? `Provider reported ${attempted}, but the wallet hold already ended the other way — needs manual reconciliation`
         : `Provider reported ${attempted}, but the wallet refused the step (ledger entry already exists, or the balance check failed) — needs manual reconciliation`;
-    await this.orderRepo.update(orderId, { retryCount: MAX_RETRIES, failureReason: reason });
+    // Only while still open: a final order (settled by hand meanwhile) keeps its own failure reason.
+    await this.orderRepo.updateIfOpen(orderId, { retryCount: MAX_RETRIES, failureReason: reason });
     this.monitor.error(`Order ${orderId} needs manual verification: ${reason}`, {
       context: ServiceOrderProcessor.name,
       data: { orderId },

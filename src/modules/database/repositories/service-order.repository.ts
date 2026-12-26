@@ -73,6 +73,19 @@ export class ServiceOrderRepository {
     });
   }
 
+  /** Like update, but leaves the row alone once it is SUCCESS or FAILED. */
+  async updateIfOpen(id: string, data: Partial<ServiceOrder>): Promise<void> {
+    await this.repo
+      .createQueryBuilder()
+      .update(ServiceOrder)
+      .set(data)
+      .where('id = :id AND status IN (:...open)', {
+        id,
+        open: [ServiceOrderStatus.PROCESSING, ServiceOrderStatus.PENDING],
+      })
+      .execute();
+  }
+
   async update(id: string, data: Partial<ServiceOrder>): Promise<void> {
     return this.repo.update({ id }, data).then(() => undefined);
   }

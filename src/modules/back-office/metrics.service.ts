@@ -60,8 +60,8 @@ export interface PendingNow {
   rechargesOverHour: number;
   topups: number;
   topupsOverHour: number;
-  /** Top-ups flagged for review in the last 7 days (there is no "reviewed" mark until BO3.5). */
-  flaggedLast7Days: number;
+  /** Top-ups flagged for review that nobody has marked reviewed yet (BO3.5). */
+  flaggedWaiting: number;
 }
 
 /** Longest range one request may ask for: keeps the grouped scans bounded. */
@@ -255,11 +255,10 @@ export class MetricsService {
         `SELECT count(*) FILTER (WHERE t.status = 'pending')::int AS pending,
                 count(*) FILTER (WHERE t.status = 'pending'
                                    AND t."createdAt" < (now() AT TIME ZONE 'UTC') - interval '1 hour')::int AS over_hour,
-                count(*) FILTER (WHERE t."reviewReason" IS NOT NULL
-                                   AND t."createdAt" >= (now() AT TIME ZONE 'UTC') - interval '7 days')::int AS flagged
+                count(*) FILTER (WHERE t."reviewReason" IS NOT NULL AND t."reviewedAt" IS NULL)::int AS flagged
            FROM wallet_topups t
           WHERE t.status = 'pending'
-             OR (t."reviewReason" IS NOT NULL AND t."createdAt" >= (now() AT TIME ZONE 'UTC') - interval '7 days')`,
+             OR (t."reviewReason" IS NOT NULL AND t."reviewedAt" IS NULL)`,
       ),
     ]);
     return {
@@ -272,7 +271,7 @@ export class MetricsService {
       rechargesOverHour: recharges.under24h + recharges.older,
       topups: topups.pending,
       topupsOverHour: topups.over_hour,
-      flaggedLast7Days: topups.flagged,
+      flaggedWaiting: topups.flagged,
     };
   }
 

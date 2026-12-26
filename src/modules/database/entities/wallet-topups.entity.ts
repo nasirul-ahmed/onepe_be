@@ -6,6 +6,7 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Update
 @Index('UQ_wallet_topups_gateway_order_id', ['gatewayOrderId'], { unique: true })
 // Back office (BO1): date-ordered lists, per-customer history, status filters and lookup by gateway payment id.
 @Index('IDX_wallet_topups_created', ['createdAt'])
+@Index('IDX_wallet_topups_review_open', ['createdAt'], { where: '"reviewReason" IS NOT NULL AND "reviewedAt" IS NULL' }) // BO3.5 queue
 @Index('IDX_wallet_topups_user_created', ['userId', 'createdAt'])
 @Index('IDX_wallet_topups_status_created', ['status', 'createdAt'])
 @Index('IDX_wallet_topups_gateway_payment_id', ['gatewayPaymentId'])
@@ -46,6 +47,16 @@ export class WalletTopups {
   /** Why this top-up needs a person (amount mismatch, refund after credit, order creation failed). Null if fine. */
   @Column({ type: 'varchar', length: 255, nullable: true })
   reviewReason: string | null;
+
+  /** BO3.5: when a CMS user marked the flag as looked at, who, and their note. Fixing money is a separate action. */
+  @Column({ type: 'timestamptz', nullable: true })
+  reviewedAt: Date | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  reviewedBy: string | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  reviewNote: string | null;
 
   @Column({ type: 'enum', enum: PaymentStatus, default: PaymentStatus.PENDING })
   status: PaymentStatus;

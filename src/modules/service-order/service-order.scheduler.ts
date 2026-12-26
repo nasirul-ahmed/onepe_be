@@ -76,6 +76,49 @@ export class ServiceOrderScheduler {
     );
   }
 
+  /**
+   * Back office BO3.3: ask the provider about one open order now, on a CMS user's request, parked orders included.
+   * Same lock, provider and settle path as the crons, so a definite answer settles it exactly as a poll would; any
+   * other answer changes nothing (no retry bump, no parking). Returns null when the order is locked by a cron
+   * right now. The provider call happens outside any transaction.
+   */
+  async checkNow(
+    orderId: string,
+  ): Promise<{ answer: 'success' | 'failed' | 'pending' | 'unknown'; message: string } | null> {
+    const lock = await this.acquireOrderLock(orderId);
+    if (!lock) return null;
+    try {
+      const order = await this.orderRepo.findById(orderId);
+      if (!order || !OPEN_STATUSES.includes(order.status)) {
+        return {
+          answer: 'unknown',
+          message: `The recharge is ${order?.status ?? 'missing'}; there is nothing to check.`,
+        };
+      }
+      const status = await this.queryProviderStatus(order);
+      if (!status) {
+        return {
+          answer: 'unknown',
+          message: order.providerReferenceId
+            ? 'The provider could not be asked (not registered, or the status call failed).'
+            : 'The provider never gave a reference for this recharge, so it cannot be looked up.',
+        };
+      }
+      await this.orderRepo.updateIfOpen(orderId, { providerRaw: status.raw });
+      if (status.status === ProviderStatus.SUCCESS) {
+        await this.processor.finalizeSuccess(orderId, status.providerReferenceId);
+        return { answer: 'success', message: status.message || 'Provider reports success.' };
+      }
+      if (status.status === ProviderStatus.FAILED) {
+        await this.processor.finalizeFailed(orderId, status.message || 'Provider reported failure');
+        return { answer: 'failed', message: status.message || 'Provider reports failure.' };
+      }
+      return { answer: 'pending', message: status.message || 'Provider still reports pending.' };
+    } finally {
+      await this.redlock.unlock(lock);
+    }
+  }
+
   /** allSettled swallows rejections; a finalize that keeps failing must at least be visible in the logs. */
   private reportFailures(sweep: string, orders: { id: string }[], results: PromiseSettledResult<void>[]): void {
     results.forEach((result, i) => {

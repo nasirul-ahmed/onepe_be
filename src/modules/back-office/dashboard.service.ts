@@ -268,11 +268,11 @@ export function warningsFor(
       message: `${pending.topupsOverHour} top-up${plural(pending.topupsOverHour)} pending for over an hour.`,
     });
   }
-  if (pending.flaggedLast7Days > 0) {
+  if (pending.flaggedWaiting > 0) {
     warnings.push({
       code: 'flagged_topups',
       severity: 'warning',
-      message: `${pending.flaggedLast7Days} top-up${plural(pending.flaggedLast7Days)} flagged for review in the last 7 days.`,
+      message: `${pending.flaggedWaiting} top-up${plural(pending.flaggedWaiting)} flagged and waiting for review.`,
     });
   }
   if (!yesterdayCaptured) {

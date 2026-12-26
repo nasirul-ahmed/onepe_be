@@ -12,6 +12,12 @@ import {
   CmsProviderStatsController,
   CmsSearchItemsController,
 } from './cms-catalogue.controller';
+import {
+  CmsAlertsController,
+  CmsFlaggedTopupsController,
+  CmsMoneyActionsController,
+  CmsRechargeQueueController,
+} from './cms-money-actions.controller';
 import { CmsPaymentGatewaysController, CmsRechargeProvidersController } from './cms-payment-config.controller';
 import { CmsDashboardController, CmsReportsController } from './cms-reports.controller';
 import { CmsUsersController } from './cms-users.controller';
@@ -33,4 +39,8 @@ export const CMS_CONTROLLERS = [
   CmsLedgerController,
   CmsDashboardController,
   CmsReportsController,
+  CmsMoneyActionsController,
+  CmsRechargeQueueController,
+  CmsFlaggedTopupsController,
+  CmsAlertsController,
 ];

@@ -1,4 +1,9 @@
 import { MoneyOutcome, MoneyRecordKind } from '@modules/back-office/money-records.service';
+import {
+  MONEY_ACTION_KINDS,
+  MoneyActionKind,
+  MoneyActionStatus,
+} from '@modules/database/entities/cms-money-action.entity';
 import { LedgerEntryType } from '@modules/database/entities/wallet-ledger.entity';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PaymentGateway } from '@shared/enums/payment.enum';
@@ -159,4 +164,101 @@ export class CmsDayDto {
   @ApiProperty({ example: '2026-12-24', description: 'IST day' })
   @Matches(IST_DATE, { message: `date ${IST_DATE_MESSAGE}` })
   date: string;
+}
+
+// ── BO3: money actions, work queues, owner alerts ──
+
+export class CmsMoneyActionRequestDto {
+  @ApiProperty({ enum: MONEY_ACTION_KINDS })
+  @IsIn(MONEY_ACTION_KINDS)
+  kind: MoneyActionKind;
+
+  @ApiProperty({ example: 'SO_6f1c…', description: 'The recharge (service order) id' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  targetId: string;
+
+  @ApiProperty({ example: 'Provider portal shows FAILED for ref DEMO-123 (screenshot in ticket 456)' })
+  @IsString()
+  @MinLength(10)
+  @MaxLength(1000)
+  reason: string;
+
+  @ApiPropertyOptional({ example: 'TICKET-456' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  ticketRef?: string;
+
+  @ApiPropertyOptional({ description: "Forced success only: the provider's reference, if the order lacks one" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  providerReferenceId?: string;
+
+  @ApiProperty({ description: 'Chosen by the client when the form opens; repeating it returns the same request' })
+  @IsString()
+  @Matches(/^[A-Za-z0-9-]{8,64}$/, { message: 'requestKey must be 8–64 letters, digits or dashes' })
+  requestKey: string;
+}
+
+export class CmsMoneyActionDecisionDto {
+  @ApiPropertyOptional({ example: 'Checked the provider portal: FAILED' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class CmsMoneyActionRejectDto {
+  @ApiProperty({ example: 'Provider shows SUCCESS, not failed' })
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  note: string;
+}
+
+const MONEY_ACTION_STATUSES = ['pending_approval', 'executed', 'rejected', 'cancelled', 'expired', 'failed'] as const;
+
+export class CmsMoneyActionsQueryDto extends CursorPageDto {
+  @ApiPropertyOptional({ enum: MONEY_ACTION_STATUSES })
+  @IsOptional()
+  @IsIn(MONEY_ACTION_STATUSES)
+  status?: MoneyActionStatus;
+
+  @ApiPropertyOptional({ description: 'Only requests made by the signed-in CMS user' })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  mine?: boolean;
+
+  @ApiPropertyOptional({ description: 'Requests on one recharge' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  targetId?: string;
+}
+
+export class CmsFlaggedTopupsQueryDto extends CursorPageDto {
+  @ApiPropertyOptional({ enum: ['open', 'reviewed'], default: 'open' })
+  @IsOptional()
+  @IsIn(['open', 'reviewed'])
+  state?: 'open' | 'reviewed';
+}
+
+export class CmsTopupReviewDto {
+  @ApiProperty({ example: 'Gateway dashboard confirms ₹500 paid; the mismatch was a test order' })
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  note: string;
+}
+
+export class CmsAlertsQueryDto extends CursorPageDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  unseenOnly?: boolean;
 }

@@ -121,6 +121,7 @@ export const ErrorMessages: Record<number, string> = {
   [ErrorCodes.CMS_PAYMENT_CONFIG_RULE]: 'This change is not allowed',
   [ErrorCodes.CMS_PAYMENT_CONFIG_INVALID]: 'The configuration is not valid',
   [ErrorCodes.CMS_CUSTOMER_ACTION_RULE]: 'This action does not apply to this customer right now.',
+  [ErrorCodes.CMS_MONEY_ACTION_RULE]: 'This money action cannot be done right now.',
   [ErrorCodes.TOPUPS_UNAVAILABLE]: 'Adding money is temporarily unavailable. Please try again later.',
   [ErrorCodes.RECHARGES_UNAVAILABLE]: 'Recharges are temporarily unavailable. Please try again later.',
 };

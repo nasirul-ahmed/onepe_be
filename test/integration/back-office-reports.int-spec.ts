@@ -226,7 +226,7 @@ describe('Back office BO2: dashboard, daily report, snapshots', () => {
       rechargesOverHour: 1,
       topups: 1,
       topupsOverHour: 1,
-      flaggedLast7Days: 1,
+      flaggedWaiting: 1,
     });
     expect(d.splits.gateways[0]).toMatchObject({ key: 'demo' });
     expect(d.warnings.map((w: { code: string }) => w.code)).toEqual(

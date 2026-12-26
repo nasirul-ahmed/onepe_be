@@ -1,3 +1,4 @@
+import type { CmsActor } from '@modules/cms/cms-audit.service';
 import { cmsError } from '@modules/cms/cms-errors';
 import { SessionRevokeReason, UserSession } from '@modules/database/entities/user-session.entity';
 import { User } from '@modules/database/entities/user.entity';
@@ -7,6 +8,7 @@ import { UserStatus } from '@shared/enums/user-enums';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { cursorUtc, decodeCursor, encodeCursor, isoText, Params, toNumber, utcParam } from './back-office-sql';
 import { MoneyRecordsService } from './money-records.service';
+import { OwnerAlertsService } from './owner-alerts.service';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -41,6 +43,7 @@ export class CustomersService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly records: MoneyRecordsService,
+    private readonly alerts: OwnerAlertsService,
   ) {}
 
   /**
@@ -223,7 +226,7 @@ export class CustomersService {
    * Suspend, unsuspend or sign a customer out everywhere, inside the caller's audited transaction. Sessions are
    * revoked in the same transaction: the auth guard trusts any live session, so a suspension must end them at once.
    */
-  async act(userId: string, action: CustomerAction, reason: string, m: EntityManager) {
+  async act(userId: string, action: CustomerAction, reason: string, actor: CmsActor, m: EntityManager) {
     if (!UUID_RE.test(userId)) throw notFound();
     const user = await m.findOne(User, { where: { id: userId }, lock: { mode: 'pessimistic_write' } });
     if (!user) throw notFound();
@@ -250,6 +253,15 @@ export class CustomersService {
 
     const status =
       action === 'suspend' ? UserStatus.SUSPENDED : action === 'unsuspend' ? UserStatus.ACTIVE : user.status;
+    // BO3.7: the owner hears about every account action, in the same transaction.
+    const what = { suspend: 'suspended', unsuspend: 'unsuspended', revoke_sessions: 'signed out everywhere' }[action];
+    await this.alerts.add(m, actor, {
+      kind: `customer.${action}`,
+      severity: action === 'suspend' ? 'warning' : 'info',
+      entityType: 'customer',
+      entityId: userId,
+      summary: `${actor.email} ${what} customer ${user.phone}. Reason: ${reason}`,
+    });
     return {
       result: { id: userId, status, sessionsEnded },
       entityId: userId,

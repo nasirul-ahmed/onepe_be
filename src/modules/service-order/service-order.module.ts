@@ -18,6 +18,6 @@ import { ServiceOrderService } from './service-order.service';
     TypeOrmModule.forFeature([ServiceOrder]),
   ],
   providers: [ServiceOrderRepository, ServiceOrderProcessor, ServiceOrderScheduler, ServiceOrderService],
-  exports: [ServiceOrderRepository, ServiceOrderService, ServiceOrderProcessor],
+  exports: [ServiceOrderRepository, ServiceOrderService, ServiceOrderProcessor, ServiceOrderScheduler],
 })
 export class ServiceOrderModule {}
