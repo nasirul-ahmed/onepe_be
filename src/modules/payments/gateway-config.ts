@@ -7,6 +7,7 @@ import {
   IsIn,
   IsInt,
   IsObject,
+  IsOptional,
   Max,
   Min,
   ValidateNested,
@@ -29,6 +30,12 @@ export interface PaymentGatewayConfig {
    * Only Cashfree can enforce this server-side (`order_meta.payment_methods`), so other gateways must leave it empty.
    */
   checkout: { paymentMethods: CashfreePaymentMethod[] };
+  /**
+   * Back office BO4: how many days after a successful top-up this gateway pays the money into the company account,
+   * per your agreement with it. The daily bank check counts top-ups from the last `delayDays` days as "not in the bank
+   * yet" (an estimate). 0: same day. Optional in stored JSON (configs saved before BO4); missing means the default.
+   */
+  settlement: { delayDays: number };
 }
 
 /** App-wide top-up limits (₹1 to ₹50,000). A gateway's own limits must sit inside them. */
@@ -42,6 +49,10 @@ export const TOPUP_MAX_PAISE = 5_000_000;
 export const CASHFREE_PAYMENT_METHODS = ['upi', 'cc', 'dc', 'nb', 'app'] as const;
 export type CashfreePaymentMethod = (typeof CASHFREE_PAYMENT_METHODS)[number];
 
+/** Settlement delay bounds and default for the bank check estimate (BO4). */
+export const SETTLEMENT_DELAY_MAX_DAYS = 7;
+export const SETTLEMENT_DELAY_DEFAULT_DAYS = 1;
+
 export const GATEWAYS_WITH_METHOD_FILTER: readonly PaymentGateway[] = [PaymentGateway.CASHFREE];
 
 /** What a new row gets, and what "Reset to default" in the CMS loads. */
@@ -50,6 +61,7 @@ export function defaultGatewayConfig(): PaymentGatewayConfig {
     version: 1,
     limits: { minAmountPaise: TOPUP_MIN_PAISE, maxAmountPaise: TOPUP_MAX_PAISE },
     checkout: { paymentMethods: [] },
+    settlement: { delayDays: SETTLEMENT_DELAY_DEFAULT_DAYS },
   };
 }
 
@@ -72,6 +84,13 @@ class CheckoutDto {
   paymentMethods: string[];
 }
 
+class SettlementDto {
+  @IsInt()
+  @Min(0)
+  @Max(SETTLEMENT_DELAY_MAX_DAYS)
+  delayDays: number;
+}
+
 class GatewayConfigDto {
   @Equals(1, { message: 'version must be 1' })
   version: number;
@@ -85,6 +104,12 @@ class GatewayConfigDto {
   @ValidateNested()
   @Type(() => CheckoutDto)
   checkout: CheckoutDto;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => SettlementDto)
+  settlement?: SettlementDto;
 }
 
 export interface ConfigIssue {
@@ -130,6 +155,7 @@ export function validateGatewayConfig(gateway: PaymentGateway, input: unknown): 
       version: 1,
       limits: { minAmountPaise: dto.limits.minAmountPaise, maxAmountPaise: dto.limits.maxAmountPaise },
       checkout: { paymentMethods: [...dto.checkout.paymentMethods] as CashfreePaymentMethod[] },
+      settlement: { delayDays: dto.settlement?.delayDays ?? SETTLEMENT_DELAY_DEFAULT_DAYS },
     },
   };
 }

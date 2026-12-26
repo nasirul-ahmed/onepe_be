@@ -8,6 +8,8 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 
 @Entity('cms_owner_alerts')
 @Index('IDX_cms_owner_alerts_created', ['createdAt'])
 @Index('IDX_cms_owner_alerts_unseen', ['createdAt'], { where: '"seenAt" IS NULL' })
+// BO4: system reminders ("day not bank-checked") are raised by every instance's hourly job; this keeps one per day.
+@Index('UQ_cms_owner_alerts_once', ['kind', 'entityId'], { unique: true, where: "kind = 'bank_check.overdue'" })
 export class CmsOwnerAlert {
   @PrimaryGeneratedColumn('uuid')
   id: string;

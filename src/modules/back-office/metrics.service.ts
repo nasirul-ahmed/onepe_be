@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { badFilter, istDayEndUtc, istDayStartUtc, rupeesColumnToPaise, toNumber } from './back-office-sql';
 
 /**
@@ -192,6 +192,34 @@ export class MetricsService {
 
   async figuresForDay(day: string): Promise<DayFigures> {
     return (await this.figuresByDay(day, day))[0];
+  }
+
+  /**
+   * BO4: top-up money credited to wallets, per gateway and IST day of the credit, from the start of `fromDay` up to
+   * `untilUtc` (UTC text, inclusive). Goes by the wallet credit (ledger `load:` entry), not by when the top-up was
+   * created: that is when the money entered "owed to users". `wallet_ledger.createdAt` is naive UTC (I3).
+   */
+  async topupCreditsByGatewayAndDay(
+    fromDay: string,
+    untilUtc: string,
+    m: EntityManager | DataSource = this.dataSource,
+  ): Promise<{ gateway: string; date: string; paise: number; count: number }[]> {
+    const rows: Record<string, unknown>[] = await m.query(
+      `SELECT t.gateway::text AS gateway, ${istDay('l."createdAt"', true)} AS date,
+              COALESCE(sum(l.amount), 0)::bigint AS paise, count(*)::int AS count
+         FROM wallet_ledger l
+         JOIN wallet_topups t ON t.id::text = l."referenceId"
+        WHERE l.type = 'credit' AND l."idempotencyKey" LIKE 'load:%'
+          AND l."createdAt" >= $1::timestamp AND l."createdAt" <= $2::timestamp
+        GROUP BY 1, 2`,
+      [istDayStartUtc(fromDay), untilUtc],
+    );
+    return rows.map((r) => ({
+      gateway: String(r.gateway),
+      date: String(r.date),
+      paise: toNumber(r.paise),
+      count: toNumber(r.count),
+    }));
   }
 
   /** Top-ups by gateway and recharges by operator over `[from, to]`, largest successful amount first. */

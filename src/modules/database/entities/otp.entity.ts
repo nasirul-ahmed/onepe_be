@@ -25,7 +25,7 @@ export class OTP {
 
   @Column({ default: false })
   used: boolean;
-  
+
   @Column({ nullable: true })
   attempts: number;
 

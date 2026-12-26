@@ -54,6 +54,7 @@ Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy t
 | Mobile plans catalogue | Working | Data comes from a monthly sync, but the sync job is not enabled (see Known gaps) |
 | Banners, service catalogue, search | Working | Edited from the CMS only (`/cms/*`); the app reads them |
 | Back office: customers, transactions, ledger (BO1) | Working | Read-only money views, CSV export, suspend and sign-out from the CMS. [docs/bo1-customers-transactions-ledger.md](../docs/bo1-customers-transactions-ledger.md) |
+| Back office: daily bank check (BO4) | Working | Staff type the company account's closing balance per IST day; compared with owed to users plus gateway money not paid in yet (per-gateway settlement days); a shortfall needs an explanation and alerts the owner; a checked day's report is locked; noon reminder. [docs/bo4-daily-bank-check.md](../docs/bo4-daily-bank-check.md) |
 | Back office: money actions, work queues, owner alerts (BO3) | Working | Force-settle a stuck recharge only with a second admin's approval (one transaction, moves money once); pending-recharge queue with "check status now"; flagged top-up review; owner alerts. Manual wallet credit/debit parked. [docs/bo3-money-actions-alerts.md](../docs/bo3-money-actions-alerts.md) |
 | Back office: dashboard and daily report (BO2) | Working | Live figures, 30-day trends, warnings; each IST day frozen in `daily_money_snapshots` by an hourly job. [docs/bo2-dashboard-daily-report.md](../docs/bo2-dashboard-daily-report.md) |
 | Gateway and recharge provider settings (Phase C) | Working | Edited in the CMS; secrets stay in env. [docs/phase-c-payment-config.md](../docs/phase-c-payment-config.md) |
@@ -182,6 +183,8 @@ Writes to these moved to the CMS in Phase B.
 | `POST /cms/money-actions`, `POST /cms/money-actions/:id/approve\|reject\|cancel` | super_admin, admin | Ask to force a recharge SUCCESS/FAILED; a different admin approves (runs it) or rejects; the maker withdraws. Audited, owner alerted |
 | `GET /cms/recharges/pending`, `POST /cms/recharges/:id/check-status` | Any; check: super_admin, admin | Open recharges oldest first; ask the provider now (settles only on a definite answer) |
 | `GET /cms/topups/flagged`, `POST /cms/topups/:id/review` | Any; review: super_admin, admin | Flagged top-ups; mark reviewed with a note (no money moves) |
+| `GET /cms/bank-checks/day?date=`, `GET /cms/bank-checks/history` | super_admin, admin | A day's owed figure, gateway-money estimate and recorded check; the last 30 days |
+| `POST /cms/bank-checks`, `PATCH /cms/bank-checks/:date` | super_admin, admin; correcting: super_admin | Record a day's bank closing balance (once per day); correct it with a reason. Audited; shortfalls alert the owner |
 | `GET /cms/alerts`, `GET /cms/alerts/count`, `POST /cms/alerts/:id/seen`, `POST /cms/alerts/seen-all` | super_admin | Owner alerts |
 | `GET /cms/recharge-providers`, `PATCH /cms/recharge-providers/:code` | Any; editing super_admin, admin | Providers with priority and stats; on/off, name, priority |
 | `GET`, `POST /cms/users`, `PATCH /cms/users/:id`, `POST /cms/users/:id/reset-totp` | super_admin | CMS accounts: create, role/status/name/password, reset 2FA |
@@ -222,7 +225,7 @@ Notifications go through a BullMQ queue (up to 3 attempts, exponential backoff).
 ## Data model
 
 - **Users and access:** `users`, `otps`, `user_devices`, `user_preferences`, `user_sessions`
-- **CMS:** `cms_users` (bcrypt password, encrypted TOTP secret, lockout), `cms_sessions`, `cms_audit_log` (insert-only, enforced by a trigger), `daily_money_snapshots` (one row per IST day, BO2), `cms_money_actions` (two-person requests; one open per recharge, unique per maker request key), `cms_owner_alerts` (BO3)
+- **CMS:** `cms_users` (bcrypt password, encrypted TOTP secret, lockout), `cms_sessions`, `cms_audit_log` (insert-only, enforced by a trigger), `daily_money_snapshots` (one row per IST day, BO2), `cms_money_actions` (two-person requests; one open per recharge, unique per maker request key), `cms_owner_alerts` (BO3), `daily_bank_checks` (one per IST day, BO4)
 - **Money:** `wallets`, `wallet_ledger` (one entry per balance change, with the balance after), `transactions`, `wallet_topups` (with `reviewedAt`/`reviewedBy`/`reviewNote` for flagged ones, BO3)
 - **Settings:** `payment_gateways` (on/off, single default, `config` jsonb with no secrets), `recharge_providers` (on/off, priority)
 - **Orders:** `service_orders`, `operator_circles`, `mobile_plans`

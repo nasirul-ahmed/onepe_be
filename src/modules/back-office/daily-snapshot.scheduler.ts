@@ -1,6 +1,7 @@
 import { MonitoringService } from '@monitoring';
 import { Injectable } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { BankChecksService } from './bank-checks.service';
 import { DailySnapshotService } from './daily-snapshot.service';
 
 /**
@@ -12,6 +13,7 @@ import { DailySnapshotService } from './daily-snapshot.service';
 export class DailySnapshotScheduler {
   constructor(
     private readonly snapshots: DailySnapshotService,
+    private readonly bankChecks: BankChecksService,
     private readonly monitor: MonitoringService,
   ) {}
 
@@ -21,6 +23,19 @@ export class DailySnapshotScheduler {
       if (await this.snapshots.captureYesterdayIfMissing()) this.monitor.info('Daily money snapshot written');
     } catch (error) {
       this.monitor.error('Daily money snapshot failed', { error: (error as Error).message });
+    }
+  }
+
+  /**
+   * BO4.3: after noon IST, an owner alert when yesterday has no bank check. Every instance runs it; the alert's
+   * partial unique index keeps one per day, so later runs are a no-op.
+   */
+  @Cron('10 * * * *', { name: 'bank-check-reminder', timeZone: 'Asia/Kolkata' })
+  async remindBankCheck(): Promise<void> {
+    try {
+      if (await this.bankChecks.remindIfYesterdayUnchecked()) this.monitor.info('Bank check reminder raised');
+    } catch (error) {
+      this.monitor.error('Bank check reminder failed', { error: (error as Error).message });
     }
   }
 }

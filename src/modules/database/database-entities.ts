@@ -5,6 +5,7 @@ import { CmsMoneyAction } from './entities/cms-money-action.entity';
 import { CmsOwnerAlert } from './entities/cms-owner-alert.entity';
 import { CmsSession } from './entities/cms-session.entity';
 import { CMSUser } from './entities/cms-user.entity';
+import { DailyBankCheck } from './entities/daily-bank-check.entity';
 import { DailyMoneySnapshot } from './entities/daily-money-snapshot.entity';
 import { MobilePlan } from './entities/mobile-plan.entity';
 import { Notification } from './entities/notification.entity';
@@ -55,4 +56,5 @@ export const DATABASE_ENTITIES = [
   DailyMoneySnapshot,
   CmsOwnerAlert,
   CmsMoneyAction,
+  DailyBankCheck,
 ];

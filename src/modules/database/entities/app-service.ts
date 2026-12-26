@@ -1,15 +1,15 @@
-import { Column, Entity, PrimaryGeneratedColumn, Index } from "typeorm";
+import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 
 export enum AppServiceType {
-  RECHARGE = "recharge",
-  BILL = "bill",
-  FINANCE = "finance",
-  OTHER = "other",
+  RECHARGE = 'recharge',
+  BILL = 'bill',
+  FINANCE = 'finance',
+  OTHER = 'other',
 }
 
-@Entity("app_services")
+@Entity('app_services')
 export class AppService {
-  @PrimaryGeneratedColumn("uuid")
+  @PrimaryGeneratedColumn('uuid')
   id: string;
 
   @Index()
@@ -20,7 +20,7 @@ export class AppService {
   slug: string; // "mobile-recharge"
 
   @Column({
-    type: "enum",
+    type: 'enum',
     enum: AppServiceType,
   })
   type: AppServiceType;
@@ -40,16 +40,16 @@ export class AppService {
   @Column({ nullable: true })
   route: string; // "/recharge/mobile"
 
-  @Column({ type: "float", nullable: true })
+  @Column({ type: 'float', nullable: true })
   discountPercentage: number;
 
   @Column({ nullable: true })
   discountLabel: string; // "Flat ₹50", "5% cashback"
 
-  @Column({ type: "jsonb", nullable: true })
+  @Column({ type: 'jsonb', nullable: true })
   metadata: Record<string, any>;
 
-  @Column({ type: "text", array: true, nullable: true })
+  @Column({ type: 'text', array: true, nullable: true })
   keywords: string[]; // for search
 
   @Column({ default: true })

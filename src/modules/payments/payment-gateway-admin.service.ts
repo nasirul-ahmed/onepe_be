@@ -10,6 +10,7 @@ import {
   ConfigIssue,
   defaultGatewayConfig,
   GATEWAYS_WITH_METHOD_FILTER,
+  SETTLEMENT_DELAY_MAX_DAYS,
   TOPUP_MAX_PAISE,
   TOPUP_MIN_PAISE,
   validateGatewayConfig,
@@ -47,6 +48,7 @@ export const GATEWAY_CONFIG_SCHEMA_INFO = {
   limits: { minAmountPaise: TOPUP_MIN_PAISE, maxAmountPaise: TOPUP_MAX_PAISE },
   paymentMethods: CASHFREE_PAYMENT_METHODS,
   gatewaysWithPaymentMethods: GATEWAYS_WITH_METHOD_FILTER,
+  settlementDelayMaxDays: SETTLEMENT_DELAY_MAX_DAYS,
 };
 
 const rule = (message: string) =>

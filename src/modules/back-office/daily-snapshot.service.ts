@@ -1,5 +1,7 @@
+import { cmsError } from '@modules/cms/cms-errors';
 import type { SnapshotSplit } from '@modules/database/entities/daily-money-snapshot.entity';
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { ErrorCodes } from '@shared/constants/error-codes';
 import { DataSource, EntityManager } from 'typeorm';
 import { badFilter, istDayStartUtc, istToday, toNumber } from './back-office-sql';
 import { addDays, DayFigures, MetricsService, rate } from './metrics.service';
@@ -86,10 +88,19 @@ export class DailySnapshotService {
 
   /**
    * Recomputes a past day's flow figures from the source tables (super admin, audited by the caller in `m`). Keeps
-   * the original "owed" figures: they can't be recomputed later. BO4 will refuse days already bank-checked.
+   * the original "owed" figures: they can't be recomputed later. A day already bank-checked is refused (BO4.3): its
+   * figures are what the check was made against. Locks the snapshot row first (the bank check takes it FOR SHARE).
    */
   async rebuild(day: string, actorId: string, m: EntityManager): Promise<{ before: Snapshot | null; after: Snapshot }> {
     this.assertOver(day);
+    await m.query(`SELECT 1 FROM daily_money_snapshots WHERE date = $1::date FOR UPDATE`, [day]);
+    if ((await m.query(`SELECT 1 FROM daily_bank_checks WHERE date = $1::date`, [day])).length) {
+      throw cmsError(
+        ErrorCodes.CMS_BANK_CHECK_RULE,
+        HttpStatus.CONFLICT,
+        "This day has been bank-checked, so its report is locked and can't be rebuilt.",
+      );
+    }
     const before = await this.read(day, m);
     const params = await this.compute(day, actorId);
     const updates = FLOW_COLUMNS.map((c) => `"${c}" = EXCLUDED."${c}"`).join(', ');

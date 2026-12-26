@@ -26,7 +26,7 @@ export class UserPreference {
   @Column({ default: 'INR' })
   preferredCurrency: string;
 
-  @Column({ type: 'enum', enum: ['light', 'dark'], default: "light" })
+  @Column({ type: 'enum', enum: ['light', 'dark'], default: 'light' })
   userPreferredTheme: string;
 
   @CreateDateColumn()

@@ -6,6 +6,7 @@ import {
   CmsSearchController,
   CmsTransactionsController,
 } from './cms-back-office.controller';
+import { CmsBankChecksController } from './cms-bank-checks.controller';
 import {
   CmsAppServicesController,
   CmsBannersController,
@@ -43,4 +44,5 @@ export const CMS_CONTROLLERS = [
   CmsRechargeQueueController,
   CmsFlaggedTopupsController,
   CmsAlertsController,
+  CmsBankChecksController,
 ];

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { badFilter, istDayStartUtc, istToday } from './back-office-sql';
+import { BankCheckHistory, BankChecksService } from './bank-checks.service';
 import { DailySnapshotService, Snapshot } from './daily-snapshot.service';
 import { addDays, DayFigures, MetricsService, Owed, PendingNow, rate, Split } from './metrics.service';
 
@@ -31,7 +32,9 @@ export interface DashboardWarning {
     | 'recharges_pending_over_hour'
     | 'topups_pending_over_hour'
     | 'flagged_topups'
-    | 'snapshot_missing';
+    | 'snapshot_missing'
+    | 'bank_check_missing'
+    | 'bank_check_mismatch';
   severity: 'error' | 'warning' | 'info';
   message: string;
 }
@@ -44,6 +47,13 @@ export interface Dashboard {
   series: SeriesPoint[];
   splits: { days: number; gateways: Split[]; operators: Split[] };
   pending: PendingNow;
+  /** BO4: no amounts (every role sees the dashboard); the figures are on the bank check page. */
+  bankCheck: {
+    daysNotChecked: number;
+    last: { date: string; status: 'ok' | 'mismatch' } | null;
+    /** Days in the last 7 whose check found the account short. */
+    shortDays: string[];
+  };
   warnings: DashboardWarning[];
 }
 
@@ -57,6 +67,8 @@ export interface DailyReport {
   owed: { balancePaise: number; heldPaise: number; capturedAt: string } | null;
   capturedAt: string | null;
   rebuiltAt: string | null;
+  /** BO4: a bank-checked day's snapshot is locked (no rebuild). */
+  bankChecked: boolean;
 }
 
 const SERIES_DAYS = 30;
@@ -77,6 +89,7 @@ export class DashboardService {
   constructor(
     private readonly metrics: MetricsService,
     private readonly snapshots: DailySnapshotService,
+    private readonly bankChecks: BankChecksService,
   ) {}
 
   /** Cached for 60 s per process: the page refreshes itself, and many staff may have it open. */
@@ -99,7 +112,7 @@ export class DashboardService {
 
     if (day < today) {
       const snapshot = await this.snapshots.read(day);
-      if (snapshot) return reportFromSnapshot(snapshot);
+      if (snapshot) return reportFromSnapshot(snapshot, await this.bankChecks.isChecked(day));
     }
 
     const [figures, splits, owed] = await Promise.all([
@@ -120,6 +133,7 @@ export class DashboardService {
       },
       capturedAt: null,
       rebuiltAt: null,
+      bankChecked: false,
     };
   }
 
@@ -128,13 +142,15 @@ export class DashboardService {
     const yesterday = addDays(today, -1);
     const from = addDays(today, -(SERIES_DAYS - 1));
 
-    const [days, splits, owed, pending, snapshots] = await Promise.all([
+    const [days, splits, owed, pending, snapshots, checks] = await Promise.all([
       this.metrics.figuresByDay(from, today),
       this.metrics.splits(from, today),
       this.metrics.owedNow(),
       this.metrics.pendingNow(),
       this.snapshots.readRange(from, yesterday),
+      this.bankChecks.history(),
     ]);
+    const bankCheck = bankCheckSummary(checks, addDays(today, -7));
 
     const owedByDay = new Map(snapshots.map((s) => [s.date, s.owedToUsersPaise]));
     const series: SeriesPoint[] = days.map((d) => ({
@@ -158,12 +174,13 @@ export class DashboardService {
       series,
       splits: { days: SERIES_DAYS, ...splits },
       pending,
-      warnings: warningsFor(todayFigures, lastSeven, pending, owedByDay.has(yesterday)),
+      bankCheck,
+      warnings: warningsFor(todayFigures, lastSeven, pending, owedByDay.has(yesterday), bankCheck),
     };
   }
 }
 
-export function reportFromSnapshot(snapshot: Snapshot): DailyReport {
+export function reportFromSnapshot(snapshot: Snapshot, bankChecked = false): DailyReport {
   return {
     date: snapshot.date,
     source: 'snapshot',
@@ -180,6 +197,16 @@ export function reportFromSnapshot(snapshot: Snapshot): DailyReport {
           },
     capturedAt: snapshot.capturedAt,
     rebuiltAt: snapshot.rebuiltAt,
+    bankChecked,
+  };
+}
+
+function bankCheckSummary(history: BankCheckHistory, weekAgo: string): Dashboard['bankCheck'] {
+  const checked = history.days.filter((d) => d.state === 'ok' || d.state === 'mismatch');
+  return {
+    daysNotChecked: history.daysNotChecked,
+    last: checked[0] ? { date: checked[0].date, status: checked[0].state as 'ok' | 'mismatch' } : null,
+    shortDays: checked.filter((d) => d.state === 'mismatch' && d.date >= weekAgo).map((d) => d.date),
   };
 }
 
@@ -210,6 +237,7 @@ export function warningsFor(
   lastSeven: DayFigures[],
   pending: PendingNow,
   yesterdayCaptured: boolean,
+  bankCheck?: Dashboard['bankCheck'],
 ): DashboardWarning[] {
   const warnings: DashboardWarning[] = [];
 
@@ -280,6 +308,20 @@ export function warningsFor(
       code: 'snapshot_missing',
       severity: 'info',
       message: "Yesterday's report isn't frozen yet. It is captured at five past each hour.",
+    });
+  }
+  if (bankCheck?.shortDays.length) {
+    warnings.push({
+      code: 'bank_check_mismatch',
+      severity: 'error',
+      message: `The bank account was short of what users are owed on ${bankCheck.shortDays.join(', ')}.`,
+    });
+  }
+  if (bankCheck?.daysNotChecked) {
+    warnings.push({
+      code: 'bank_check_missing',
+      severity: 'warning',
+      message: `${bankCheck.daysNotChecked} day${plural(bankCheck.daysNotChecked)} not bank-checked yet.`,
     });
   }
   return warnings;

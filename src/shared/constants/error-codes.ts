@@ -147,6 +147,7 @@ export const ErrorCodes = {
   CMS_PAYMENT_CONFIG_INVALID: 17013,
   CMS_CUSTOMER_ACTION_RULE: 17014,
   CMS_MONEY_ACTION_RULE: 17015,
+  CMS_BANK_CHECK_RULE: 17016,
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

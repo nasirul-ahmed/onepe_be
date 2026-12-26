@@ -262,3 +262,58 @@ export class CmsAlertsQueryDto extends CursorPageDto {
   @IsBoolean()
   unseenOnly?: boolean;
 }
+
+// ── BO4: daily bank check ──
+
+/** Up to ₹10,000 crore in paise: far above any real balance, well inside JS safe integers. */
+const MAX_BANK_PAISE = 1e15;
+
+export class CmsBankCheckRecordDto {
+  @ApiProperty({ example: '2026-12-25', description: 'IST day whose closing balance this is' })
+  @Matches(IST_DATE, { message: `date ${IST_DATE_MESSAGE}` })
+  date: string;
+
+  @ApiProperty({ description: "The company account's closing balance that day, in paise" })
+  @IsInt()
+  @Min(0)
+  @Max(MAX_BANK_PAISE)
+  bankClosingPaise: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+
+  @ApiPropertyOptional({ description: 'Required (10+ characters) when the account does not cover what users are owed' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  explanation?: string;
+}
+
+export class CmsBankCheckCorrectDto {
+  @ApiProperty()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_BANK_PAISE)
+  bankClosingPaise: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  explanation?: string;
+
+  @ApiProperty({ description: 'Why the entry is being corrected' })
+  @IsString()
+  @MinLength(10)
+  @MaxLength(500)
+  reason: string;
+}

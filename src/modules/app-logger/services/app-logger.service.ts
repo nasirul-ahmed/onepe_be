@@ -24,22 +24,66 @@ export class AppLogger extends AbstractLogger implements IAppLogger {
    */
   public get CommonLoggerInterface(): CommonLoggerService {
     return {
-      error: (message: string, payload?: ILoggerErrorPayload): void => {
-        this.error(message, payload);
+      error: (message: unknown, ...params: unknown[]): void => {
+        const [text, payload] = this.fromNestCall(message, params);
+        this.error(text, payload);
       },
-      log: (message: string, payload?: ILoggerPayload): void => {
-        this.info(message, payload);
+      log: (message: unknown, ...params: unknown[]): void => {
+        const [text, payload] = this.fromNestCall(message, params);
+        this.info(text, payload);
       },
-      warn: (message: string, payload?: ILoggerErrorPayload): void => {
-        this.warn(message, payload);
+      warn: (message: unknown, ...params: unknown[]): void => {
+        const [text, payload] = this.fromNestCall(message, params);
+        this.warn(text, payload);
       },
-      debug: (message: string, payload?: ILoggerPayload): void => {
-        this.debug(message, payload);
+      debug: (message: unknown, ...params: unknown[]): void => {
+        const [text, payload] = this.fromNestCall(message, params);
+        this.debug(text, payload);
       },
-      verbose: (message: string, payload?: ILoggerPayload): void => {
-        this.trace(message, payload);
+      verbose: (message: unknown, ...params: unknown[]): void => {
+        const [text, payload] = this.fromNestCall(message, params);
+        this.trace(text, payload);
       },
     } as CommonLoggerService;
+  }
+
+  /**
+   * Nest's `Logger` calls `error(message, stack?, context?)` and `log(message, context?)`, where
+   * `message` may be an Error or an object, and where our own code passes an ILoggerPayload.
+   * Passing an Error straight through used to print `"message":{}` and lose the context, hiding
+   * cron and framework failures (M12.12). Turn every shape into text plus a payload.
+   */
+  private fromNestCall(message: unknown, params: unknown[]): [string, ILoggerErrorPayload | undefined] {
+    // Our own call style: (message, { context, data, error }).
+    if (params.length === 1 && params[0] && typeof params[0] === 'object' && !(params[0] instanceof Error)) {
+      return [this.messageText(message), this.withErrorFrom(message, params[0] as ILoggerErrorPayload)];
+    }
+
+    let context: string | undefined;
+    let stack: string | undefined;
+    for (const param of params) {
+      if (typeof param !== 'string') continue;
+      if (this.isStackTrace(param) || param.includes('\n    at ')) stack = param;
+      else context = param; // Nest puts the context last
+    }
+
+    const error = message instanceof Error ? message : stack ? { stack } : undefined;
+    if (!context && !error) return [this.messageText(message), undefined];
+    return [this.messageText(message), { context, ...(error && { error }) }];
+  }
+
+  private withErrorFrom(message: unknown, payload: ILoggerErrorPayload): ILoggerErrorPayload {
+    return message instanceof Error && !payload.error ? { ...payload, error: message } : payload;
+  }
+
+  private messageText(message: unknown): string {
+    if (typeof message === 'string') return message;
+    if (message instanceof Error) return `${message.name}: ${message.message}`;
+    try {
+      return JSON.stringify(removeSensitiveData(message, sensitiveKeys, this.maxDepth));
+    } catch {
+      return String(message);
+    }
   }
 
   public info(message: string, payload?: ILoggerPayload): void {

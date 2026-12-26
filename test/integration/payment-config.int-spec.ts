@@ -239,6 +239,28 @@ describe('Payment gateway and recharge provider config (Phase C)', () => {
     expect((await gatewayRows()).find((r) => r.name === 'razorpay')?.config).toEqual(before);
   });
 
+  it('settlement days (BO4): optional, 0 to 7; a config saved without them gets the default of 1', async () => {
+    const tooLong = await cms('POST', '/cms/payment-gateways/cashfree/config/validate', {
+      config: { ...validConfig(), settlement: { delayDays: 8 } },
+    });
+    expect(tooLong.json().issues.map((i: { path: string }) => i.path)).toEqual(['settlement.delayDays']);
+
+    // validConfig() has no settlement block, like every config saved before BO4.
+    const saved = await cms('PUT', '/cms/payment-gateways/cashfree/config', { config: validConfig() });
+    expect(saved.statusCode).toBe(200);
+    expect((await gatewayRows()).find((r) => r.name === 'cashfree')?.config).toMatchObject({
+      settlement: { delayDays: 1 },
+    });
+
+    const two = await cms('PUT', '/cms/payment-gateways/cashfree/config', {
+      config: { ...validConfig(), settlement: { delayDays: 2 } },
+    });
+    expect(two.statusCode).toBe(200);
+    expect((await gatewayRows()).find((r) => r.name === 'cashfree')?.config).toMatchObject({
+      settlement: { delayDays: 2 },
+    });
+  });
+
   it('a saved config is enforced: amount limits on new top-ups and Cashfree payment methods', async () => {
     const save = await cms('PUT', '/cms/payment-gateways/cashfree/config', {
       config: validConfig({

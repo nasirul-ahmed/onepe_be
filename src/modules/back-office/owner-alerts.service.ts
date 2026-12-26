@@ -52,6 +52,25 @@ export class OwnerAlertsService {
     );
   }
 
+  /**
+   * A system reminder raised at most once per (kind, day): kinds covered by the partial unique index
+   * `UQ_cms_owner_alerts_once` (today: `bank_check.overdue`). Safe for every instance's scheduler to call at once.
+   * Returns true when this call wrote it.
+   */
+  async addOnce(alert: OwnerAlertInput): Promise<boolean> {
+    if (alert.kind !== 'bank_check.overdue') {
+      throw new Error(`addOnce has no unique index for "${alert.kind}"; extend UQ_cms_owner_alerts_once first`);
+    }
+    const rows = await this.dataSource.query(
+      `INSERT INTO cms_owner_alerts (kind, severity, "entityType", "entityId", summary, "actorEmail")
+       VALUES ($1, $2, $3, $4, $5, 'system')
+       ON CONFLICT (kind, "entityId") WHERE kind = 'bank_check.overdue' DO NOTHING
+       RETURNING id`,
+      [alert.kind, alert.severity ?? 'info', alert.entityType, alert.entityId, alert.summary.slice(0, 500)],
+    );
+    return rows.length > 0;
+  }
+
   async list(unseenOnly: boolean, limit: number, rawCursor?: string): Promise<Page<OwnerAlertView>> {
     const cursor = decodeCursor(rawCursor);
     const p = new Params();
