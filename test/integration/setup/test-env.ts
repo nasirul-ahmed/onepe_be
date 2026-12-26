@@ -32,7 +32,6 @@ export const TEST_ENV: Record<string, string> = {
   REDIS_KEY_PREFIX: 'onepe_test:',
   REDIS_NAME_MASTER: '',
 
-  MONGODB_URI: 'mongodb://unused', // required by config, never connected
 
   JWT_SECRET: 'integration-test-jwt-secret',
   JWT_REFRESH_SECRET: 'integration-test-refresh-secret',

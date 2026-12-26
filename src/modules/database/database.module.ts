@@ -1,8 +1,7 @@
 import { DatabaseConfigModule } from '@configuration/database';
 import { DatabaseConfigService } from '@configuration/database/configuration.service';
-import { Global, Module } from '@nestjs/common';
-// import { MongooseModule } from '@nestjs/mongoose';
 import { CacheModule } from '@modules/cache/cache.module';
+import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DATABASE_ENTITIES } from './database-entities';
 import { DatabaseService } from './database.service';
@@ -11,16 +10,6 @@ import { DatabaseService } from './database.service';
 @Module({
   imports: [
     CacheModule,
-    // MongoDB connection
-    // MongooseModule.forRootAsync({
-    //   imports: [DatabaseConfigModule],
-    //   useFactory: async (config: DatabaseConfigService) => ({
-    //     uri: config.mongodb.uri,
-    //     autoIndex: false,
-    //   }),
-    //   inject: [DatabaseConfigService],
-    // }),
-
     // Postgres connection
     TypeOrmModule.forRootAsync({
       imports: [DatabaseConfigModule],

@@ -8,8 +8,14 @@ import { AppLogger } from '../../src/modules/app-logger/services/app-logger.serv
 describe('App logger: Nest calls (M12.12)', () => {
   const lines: Array<{ level: string; entry: { message: string; context?: string } }> = [];
   const record = (level: string) => (entry) => lines.push({ level, entry });
-  const base = { info: record('info'), warn: record('warn'), error: record('error'), debug: record('debug'), trace: record('trace') };
-  const appLogger = new AppLogger(base, { level: 'trace', maxDepth: 3 } as never);
+  const base = {
+    info: record('info'),
+    warn: record('warn'),
+    error: record('error'),
+    debug: record('debug'),
+    trace: record('trace'),
+  };
+  const appLogger = new AppLogger({ child: () => base }, { level: 'trace', maxDepth: 3 } as never);
 
   beforeAll(() => Logger.overrideLogger(appLogger.CommonLoggerInterface));
   afterAll(() => Logger.overrideLogger(true as never));

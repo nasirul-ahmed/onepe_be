@@ -203,6 +203,9 @@ export class ServiceOrderProcessor {
       {
         status: ServiceOrderStatus.SUCCESS,
         completedAt: new Date(),
+        // A PENDING answer left "awaiting operator confirmation" here; a succeeded order has no failure (M12.18).
+        // The provider's own messages stay in providerRaw.
+        failureReason: null,
         ...(providerReferenceId && { providerReferenceId }),
       },
       manager,

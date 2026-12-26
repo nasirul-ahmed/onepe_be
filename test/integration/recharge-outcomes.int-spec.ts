@@ -122,6 +122,7 @@ describe('Mobile recharge outcomes (demo provider)', () => {
     const pending = await waitForOrder(app, orderId, (o) => o.status === ServiceOrderStatus.PENDING);
     expect(pending.providerReferenceId).toMatch(/^DEMO_PEND_/);
     expect(pending.retryCount).toBe(1);
+    expect(pending.failureReason).toBeTruthy(); // "awaiting operator confirmation"
     await expectHeld(userId);
 
     // Not due yet (15 s backoff): the poller must leave it alone.
@@ -131,7 +132,9 @@ describe('Mobile recharge outcomes (demo provider)', () => {
     await makeDueForPoll(app, orderId);
     await scheduler.pollPendingOrders();
 
-    expect((await readOrder(app, orderId)).status).toBe(ServiceOrderStatus.SUCCESS);
+    const done = await readOrder(app, orderId);
+    expect(done.status).toBe(ServiceOrderStatus.SUCCESS);
+    expect(done.failureReason).toBeNull(); // M12.18: no stale pending message on a succeeded order
     await expectDebited(userId);
   });
 
