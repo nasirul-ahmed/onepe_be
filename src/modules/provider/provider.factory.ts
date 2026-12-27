@@ -1,5 +1,7 @@
+import { AppConfigService } from '@configuration/app';
 import { MonitoringService } from '@monitoring';
 import { Injectable, OnModuleInit } from '@nestjs/common';
+import { isDevOnlyEnv } from '@shared/helpers/environment';
 import { IServiceProvider } from './interfaces/provider.interface';
 import { ProviderStatsService } from './provider-stats.service';
 import { DemoProvider } from './providers/demo.provider';
@@ -15,14 +17,20 @@ export class ProviderFactory implements OnModuleInit {
     private readonly demoProvider: DemoProvider,
     private readonly stats: ProviderStatsService,
     private readonly settings: RechargeProviderSettingsService,
+    private readonly appConfig: AppConfigService,
   ) {}
 
   async onModuleInit() {
-    // this.register(PDRS);
-    this.register(this.demoProvider);
+    // Real providers are registered here. The demo one invents outcomes, so it must never take a real customer's money:
+    // it exists only when NODE_ENV is development or test (an allowlist, like the demo payment gateway).
+    if (isDevOnlyEnv(this.appConfig.env)) this.register(this.demoProvider);
     // Phase C: on/off and priority come from the CMS; registered adapters seed the table on first boot.
     await this.settings.start([...this.providerRegistry.keys()]);
 
+    if (!this.providerRegistry.size) {
+      this.monitor.error('No recharge provider is installed: every recharge will be refused before any money is held');
+      return;
+    }
     await this.refreshLeader();
     this.monitor.debug(`Provider leader on start: ${this.leaderId}`);
   }
@@ -33,6 +41,7 @@ export class ProviderFactory implements OnModuleInit {
 
   async refreshLeader(): Promise<void> {
     const ids = [...this.providerRegistry.keys()];
+    if (!ids.length) return;
     this.leaderId = await this.stats.getLeaderId(ids);
   }
 

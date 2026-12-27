@@ -5,6 +5,7 @@ import * as crypto from 'crypto';
 import {
   CreateOrderResult,
   CreatePayment,
+  GatewayOrderState,
   IPaymentProvider,
   WebhookResult,
 } from '../interfaces/payment-provider.interface';
@@ -14,6 +15,7 @@ export abstract class BasePaymentProvider implements IPaymentProvider {
   abstract readonly gateway: PaymentGateway;
 
   abstract createOrder(createPaymentDto: CreatePayment): Promise<CreateOrderResult>;
+  abstract fetchOrderState(gatewayOrderId: string): Promise<GatewayOrderState>;
   abstract verifyWebhookSignature(
     signature: string,
     rawBody: Buffer<ArrayBufferLike>,

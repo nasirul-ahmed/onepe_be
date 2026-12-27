@@ -45,7 +45,7 @@ describe('Redis logical database (REDIS_DB)', () => {
     });
     expect(res.statusCode).toBe(200);
 
-    const key = `${prefix}otp_rate:${phone}:phone_verification`;
+    const key = `${prefix}rate_limit:/auth/request-otp:phone:${phone}`;
     const inTestDb = testRedis();
     const inDb0 = testRedis(0);
     try {

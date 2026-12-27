@@ -181,28 +181,30 @@ describe('OTP dev bypass guard', () => {
     const repo = { create: (o: { code: string }) => o, save: async (o: { code: string }) => (stored.code = o.code) };
     const appConfig = { env, otpDevBypass } as unknown as AppConfigService;
     const service = new OTPService(
-      { info: jest.fn() } as never,
-      { setCache: jest.fn() } as never,
+      { info: jest.fn(), error: jest.fn() } as never,
+      {} as never,
       appConfig,
       repo as never,
+      { isConfigured: () => true } as never,
+      { secret: 'test-secret' } as never,
     );
     return { service, stored };
   }
 
-  it('without the flag, a random 6-digit code is stored, not 123456 (checked 50 times)', async () => {
+  it('without the flag, the code is random, not 123456, and only its hash is stored (checked 50 times)', async () => {
     const { service, stored } = otpServiceWith('production', false);
     for (let i = 0; i < 50; i++) {
-      await service.generateOTP('+919800000001', OtpType.LOGIN);
-      expect(stored.code).toMatch(/^\d{6}$/);
-      expect(stored.code).not.toBe(DEV_FIXED_OTP);
+      const code = await service.generateOTP('+919800000001', OtpType.LOGIN);
+      expect(code).toMatch(/^\d{6}$/);
+      expect(code).not.toBe(DEV_FIXED_OTP);
+      expect(stored.code).toMatch(/^[0-9a-f]{64}$/);
     }
   });
 
-  it('with the flag in development/test, the fixed dev OTP is stored', async () => {
+  it('with the flag in development/test, the fixed dev OTP is used', async () => {
     for (const env of ['development', 'test']) {
-      const { service, stored } = otpServiceWith(env, true);
-      await service.generateOTP('+919800000001', OtpType.LOGIN);
-      expect(stored.code).toBe(DEV_FIXED_OTP);
+      const { service } = otpServiceWith(env, true);
+      expect(await service.generateOTP('+919800000001', OtpType.LOGIN)).toBe(DEV_FIXED_OTP);
     }
   });
 

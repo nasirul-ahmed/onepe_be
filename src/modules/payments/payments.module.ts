@@ -17,6 +17,7 @@ import { PaymentsService } from './payments.service';
 import { CashfreeProvider } from './providers/cashfree.provider';
 import { DemoPaymentProvider } from './providers/demo.provider';
 import { RazorpayProvider } from './providers/razorpay.provider';
+import { TopupReconcileScheduler } from './topup-reconcile.scheduler';
 // import { WebhookController } from './services/webhook.service';
 import { AppConfigModule } from '@configuration/app';
 import { RedisClientConfigModule, RedisClientConfigService } from '@configuration/redis-client';
@@ -46,6 +47,7 @@ import { RedlockClientModule } from '@modules/redlock/redlock-client.module';
   ],
   providers: [
     PaymentsService,
+    TopupReconcileScheduler,
     PaymentProviderFactory,
     PaymentGatewaySettingsService,
     PaymentGatewayAdminService,

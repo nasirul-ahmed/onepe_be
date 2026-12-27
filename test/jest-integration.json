@@ -4,8 +4,10 @@
   "moduleFileExtensions": ["js", "json", "ts"],
   "testRegex": "test/integration/.*\\.int-spec\\.ts$",
   "transform": {
-    "^.+\\.(t|j)s$": ["ts-jest", { "tsconfig": "<rootDir>/test/tsconfig.json" }]
+    "^.+\\.ts$": ["ts-jest", { "tsconfig": "<rootDir>/test/tsconfig.json" }],
+    "^.+\\.js$": ["ts-jest", { "tsconfig": { "allowJs": true, "module": "commonjs", "target": "es2022", "esModuleInterop": true }, "diagnostics": false }]
   },
+  "transformIgnorePatterns": ["node_modules[\\\\/](?!.*(?:path-to-regexp|cookie)[\\\\/])"],
   "testEnvironment": "node",
   "setupFiles": ["<rootDir>/test/integration/setup/apply-env.ts"],
   "globalSetup": "<rootDir>/test/integration/setup/global-setup.ts",

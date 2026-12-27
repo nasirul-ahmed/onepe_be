@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
-import { isValidObjectId } from 'mongoose';
 import { randomInt } from 'node:crypto';
 
 @Injectable()
@@ -33,11 +32,6 @@ export default class CommonService {
     // Handle Date
     if (value instanceof Date) {
       return new Date(value.getTime()) as T;
-    }
-
-    // Handle MongoDB ObjectId (leave it unchanged)
-    if (isValidObjectId(value)) {
-      return value as T;
     }
 
     // Handle Array

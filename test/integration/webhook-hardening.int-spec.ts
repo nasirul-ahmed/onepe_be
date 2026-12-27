@@ -2,6 +2,7 @@ import { Transaction } from '@modules/database/entities/transaction.entity';
 import { LedgerEntryType } from '@modules/database/entities/wallet-ledger.entity';
 import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
 import { Wallet } from '@modules/database/entities/wallet.entity';
+import { GatewayOrderError } from '@modules/payments/interfaces/payment-provider.interface';
 import { CashfreeProvider } from '@modules/payments/providers/cashfree.provider';
 import { DemoPaymentProvider } from '@modules/payments/providers/demo.provider';
 import { RazorpayProvider } from '@modules/payments/providers/razorpay.provider';
@@ -11,7 +12,7 @@ import { CashfreeWebhookEvent } from '@shared/enums/cashfree.enum';
 import { PaymentStatus } from '@shared/enums/payment.enum';
 import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
 import { WalletStatus } from '@shared/enums/wallet.enum';
-import { createHmac } from 'crypto';
+import { createHmac, randomUUID } from 'crypto';
 import { TEST_ENV } from './setup/test-env';
 import { createTestApp } from './support/app';
 import { authHeader, loginAs } from './support/auth';
@@ -56,7 +57,7 @@ describe('Top-up webhook hardening (M10)', () => {
       method: 'POST',
       url: '/wallet/topup-initiate',
       headers: authHeader(user.accessToken),
-      payload: { amount: rupees },
+      payload: { amount: rupees, clientRequestId: randomUUID() },
     });
     expect(res.statusCode).toBe(201);
     return { ...user, order: res.json() as { gatewayOrderId: string; topupId: string } };
@@ -378,15 +379,17 @@ describe('Top-up webhook hardening (M10)', () => {
     );
   });
 
-  it('a gateway create-order failure leaves the top-up row FAILED with a reason, not missing', async () => {
-    jest.spyOn(app.get(DemoPaymentProvider), 'createOrder').mockRejectedValueOnce(new Error('gateway down'));
+  it('a gateway that refuses the order leaves the top-up row FAILED with a reason, not missing', async () => {
+    jest
+      .spyOn(app.get(DemoPaymentProvider), 'createOrder')
+      .mockRejectedValueOnce(new GatewayOrderError('refused', true));
     const user = await loginAs(app);
 
     const res = await app.inject({
       method: 'POST',
       url: '/wallet/topup-initiate',
       headers: authHeader(user.accessToken),
-      payload: { amount: 500 },
+      payload: { amount: 500, clientRequestId: randomUUID() },
     });
 
     expect(res.statusCode).toBeGreaterThanOrEqual(500);

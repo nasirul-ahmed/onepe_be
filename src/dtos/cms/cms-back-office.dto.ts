@@ -317,3 +317,26 @@ export class CmsBankCheckCorrectDto {
   @MaxLength(500)
   reason: string;
 }
+
+// ── M11.9: plan price alerts ──
+
+export class CmsPlanPriceAlertsQueryDto extends CursorPageDto {
+  @ApiPropertyOptional({ enum: ['open', 'reviewed'], default: 'open' })
+  @IsOptional()
+  @IsIn(['open', 'reviewed'])
+  state?: 'open' | 'reviewed';
+}
+
+export class CmsPlanPriceAlertReviewDto {
+  @ApiProperty({ example: 'Checked with the operator: the new price is right.' })
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  note: string;
+}
+
+export class CmsPlanVisibilityDto {
+  @ApiProperty({ description: 'true stops selling the plan; false sells it again' })
+  @IsBoolean()
+  hidden: boolean;
+}

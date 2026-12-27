@@ -4,9 +4,10 @@ export const OPERATOR_CODE_MAP: Record<string, string> = {
   RJP: 'JIO',
   RJO: 'JIO',
   AT: 'AIRTEL',
-  VF: 'VODAFONE',
-  ID: 'IDEA',
-  VI: 'VI', // post-merger Vodafone-Idea
+  // Vodafone and Idea merged into Vi; lookups still use the old codes for older numbers.
+  VF: 'VI',
+  ID: 'VI',
+  VI: 'VI',
   BSP: 'BSNL',
   BSO: 'BSNL',
   MTP: 'MTS',
@@ -14,14 +15,14 @@ export const OPERATOR_CODE_MAP: Record<string, string> = {
 };
 
 // Indian state → telecom circle
-// Only the non-obvious ones need entries; rest are 1:1
+// The codes must exist in operator_circles, or the number gets no plans.
 export const STATE_TO_CIRCLE: Record<string, string> = {
   'UTTAR PRADESH': 'UP_EAST', // default — you can refine by number range
   MAHARASHTRA: 'MAHARASHTRA', // includes Goa
   'ANDHRA PRADESH': 'ANDHRA_PRADESH',
   TELANGANA: 'ANDHRA_PRADESH', // same circle as AP
-  'JAMMU AND KASHMIR': 'JAMMU_KASHMIR',
-  'HIMACHAL PRADESH': 'HIMACHAL_PRADESH',
+  'JAMMU AND KASHMIR': 'JAMMU',
+  'HIMACHAL PRADESH': 'HIMACHAL',
   'MADHYA PRADESH': 'MADHYA_PRADESH',
   'WEST BENGAL': 'WEST_BENGAL', // includes A&N Islands
   DELHI: 'DELHI',
@@ -35,7 +36,7 @@ export const STATE_TO_CIRCLE: Record<string, string> = {
   BIHAR: 'BIHAR', // includes Jharkhand
   JHARKHAND: 'BIHAR',
   ODISHA: 'ODISHA',
-  ASSAM: 'NORTH_EAST', // NE circle
+  ASSAM: 'ASSAM',
   NORTHEAST: 'NORTH_EAST',
 };
 

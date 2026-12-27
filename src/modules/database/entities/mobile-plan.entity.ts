@@ -63,6 +63,14 @@ export class MobilePlan {
   @Column({ type: 'jsonb', nullable: true })
   metadata: Record<string, unknown>;
 
+  /** False once the plans provider stops listing it. Withdrawn plans are not shown and can't be bought. */
+  @Column({ default: true })
+  isActive: boolean;
+
+  /** Set by staff to stop selling a plan (M11.9). Plan sync never clears it. */
+  @Column({ type: 'timestamptz', nullable: true })
+  hiddenAt: Date | null;
+
   @Column()
   syncedAt: Date;
 

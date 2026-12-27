@@ -1,3 +1,5 @@
+// organize-imports-ignore: the time zone must be set before anything else loads.
+import '@bootstrap/require-utc';
 import { PlatformBootstrap } from '@bootstrap/bootstrap';
 import { FrameworkEnum } from '@bootstrap/framework.enum';
 import fastifyCookie from '@fastify/cookie';

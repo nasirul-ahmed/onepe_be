@@ -32,6 +32,8 @@ export default registerAs('database.postgres', (): IPostgresConnectionOptions =>
 
     // Connection pool settings for production
     extra: {
+      // Sessions run on UTC whatever the database server is set to: `now()` fills columns that carry no time zone.
+      options: '-c timezone=UTC',
       max: env.get('POSTGRES_POOL_MAX').default(20).asIntPositive(),
       min: env.get('POSTGRES_POOL_MIN').default(5).asIntPositive(),
       acquireTimeoutMillis: env.get('POSTGRES_ACQUIRE_TIMEOUT').default(60000).asIntPositive(),

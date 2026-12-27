@@ -20,5 +20,4 @@ export interface IBootstrapOptions {
   /** Fastify body size limit in bytes (Fastify's own default is also 1 MiB). */
   readonly bodyLimit?: number;
   readonly enableWebSockets?: boolean;
-  readonly startMicroservices?: boolean;
 }

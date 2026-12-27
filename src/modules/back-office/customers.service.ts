@@ -82,11 +82,11 @@ export class CustomersService {
       hits.push({ kind: 'topup', id: t.id, userId: t.user_id, phone: t.phone, matched: t.matched });
 
     const orders = await this.dataSource.query(
-      `SELECT o.id, o."userId" AS user_id, u.phone,
+      `SELECT o.id, o."userId"::text AS user_id, u.phone,
               CASE WHEN o.id = $1 THEN 'recharge id'
                    WHEN o."transactionId" = $1 THEN 'wallet reference'
                    ELSE 'provider reference' END AS matched
-         FROM service_orders o LEFT JOIN users u ON u.id::text = o."userId"
+         FROM service_orders o LEFT JOIN users u ON u.id = o."userId"
         WHERE o.id = $1 OR o."transactionId" = $1 OR o."providerReferenceId" = $1
         LIMIT 20`,
       [q],

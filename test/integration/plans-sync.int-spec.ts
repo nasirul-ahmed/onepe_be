@@ -5,10 +5,10 @@ import { createTestApp } from './support/app';
 import { clearRedisState } from './support/db';
 
 /**
- * M12.14: every pm2 instance fires the monthly plan-sync cron at the same minute. Only one may run
+ * M12.14: every pm2 instance fires the daily plan-sync cron at the same minute. Only one may run
  * the sync, so the plans API isn't called once per instance.
  */
-describe('Monthly plan sync runs once per month across instances', () => {
+describe('Daily plan sync runs once per day across instances', () => {
   let app: NestFastifyApplication;
   let scheduler: PlanSyncScheduler;
   let syncAll: jest.SpyInstance;
@@ -31,26 +31,26 @@ describe('Monthly plan sync runs once per month across instances', () => {
     syncAll.mockClear();
   });
 
-  it('lets exactly one of three simultaneous runs sync, then allows the next month', async () => {
-    // 1 Feb 02:00 IST is 31 Jan 20:30 UTC: the claim must be for February, not January.
-    const feb = new Date('2027-01-31T20:30:00Z');
+  it('lets exactly one of three simultaneous runs sync, then allows the next day', async () => {
+    // 1 Feb 02:00 IST is 31 Jan 20:30 UTC: the claim must be for 1 February, not 31 January.
+    const firstFeb = new Date('2027-01-31T20:30:00Z');
     const results = await Promise.all([
-      scheduler.monthlySync(feb),
-      scheduler.monthlySync(feb),
-      scheduler.monthlySync(feb),
+      scheduler.dailySync(firstFeb),
+      scheduler.dailySync(firstFeb),
+      scheduler.dailySync(firstFeb),
     ]);
 
     expect(results.filter(Boolean)).toHaveLength(1);
     expect(syncAll).toHaveBeenCalledTimes(1);
 
-    expect(await scheduler.monthlySync(new Date('2027-02-01T05:00:00Z'))).toBe(false); // same month, later retry
-    expect(await scheduler.monthlySync(new Date('2027-02-28T20:30:00Z'))).toBe(true); // 1 March IST
+    expect(await scheduler.dailySync(new Date('2027-02-01T05:00:00Z'))).toBe(false); // same day, later retry
+    expect(await scheduler.dailySync(new Date('2027-02-01T20:30:00Z'))).toBe(true); // 2 February IST
     expect(syncAll).toHaveBeenCalledTimes(2);
   });
 
   it('claims nothing while the plans API is not configured', async () => {
     jest.spyOn(app.get(PlansSyncService), 'isConfigured').mockReturnValueOnce(false);
-    expect(await scheduler.monthlySync(new Date('2027-03-31T20:30:00Z'))).toBe(false);
-    expect(await scheduler.monthlySync(new Date('2027-03-31T20:30:00Z'))).toBe(true); // April still free
+    expect(await scheduler.dailySync(new Date('2027-03-31T20:30:00Z'))).toBe(false);
+    expect(await scheduler.dailySync(new Date('2027-03-31T20:30:00Z'))).toBe(true); // that day is still free
   });
 });

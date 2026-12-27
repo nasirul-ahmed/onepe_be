@@ -28,6 +28,15 @@ export class AppConfigService {
     return !!this.configService.get<boolean>('app.otpDevBypass');
   }
 
+  /** Exact origins, e.g. `https://app.example.com`. Never empty: always holds FE_BASE_URL's. */
+  get corsOrigins(): string[] {
+    return this.configService.get<string[]>('app.corsOrigins');
+  }
+
+  get smsDailyLimit(): number {
+    return this.configService.get<number>('app.smsDailyLimit');
+  }
+
   get frontedBaseURL(): string {
     return this.configService.get<string>('app.feBaseURL');
   }

@@ -1,12 +1,12 @@
 import { PaymentWebhookEvent } from '@modules/database/entities/payment-webhook-event.entity';
 import { Transaction } from '@modules/database/entities/transaction.entity';
-import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
+import { CheckoutSession, WalletTopups } from '@modules/database/entities/wallet-topups.entity';
 import { Wallet } from '@modules/database/entities/wallet.entity';
 import { MonitoringService } from '@modules/monitoring';
 import { RedlockClient } from '@modules/redlock/redlock.client';
 import { WalletService } from '@modules/wallet/wallet.service';
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { NOTIFICATION_QUEUE } from '@shared/constants';
 import { ErrorCodes } from '@shared/constants/error-codes';
@@ -21,16 +21,33 @@ import { NotValidClientError } from '@shared/errors/client/not-valid.error';
 import { formatPaise } from '@shared/helpers/money';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { Queue } from 'bullmq';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { PaymentProviderFactory } from './factories/payment-provider.factory';
-import { CreateOrderResult, CreatePayment, WebhookResult } from './interfaces/payment-provider.interface';
+import {
+  CreateOrderResult,
+  CreatePayment,
+  GatewayOrderError,
+  IPaymentProvider,
+  WebhookResult,
+} from './interfaces/payment-provider.interface';
 import { PaymentGatewaySettingsService } from './payment-gateway-settings.service';
 
-export interface CreateOrderResponse extends CreateOrderResult {
-  topupId?: string;
-  gateway?: PaymentGateway;
-  paymentSessionId?: string;
+/** What the app needs to open the gateway's checkout. */
+export interface CreateOrderResponse extends CheckoutSession {
+  topupId: string;
+  gateway: PaymentGateway;
+  gatewayOrderId: string;
+  /** PAISE. */
+  amount: number;
+  currency: string;
 }
+
+/** A top-up request: `clientRequestId` makes a repeated request the same top-up (M11.2). */
+export interface TopupRequest extends CreatePayment {
+  clientRequestId: string;
+}
+
+const UNIQUE_VIOLATION = '23505';
 
 /** GET /wallet/topup/... — what the checkout UI polls. */
 export interface TopupStatusView {
@@ -132,8 +149,14 @@ export class PaymentsService {
    * The PENDING row is written before the gateway order exists. The other way round, a failed insert after a
    * successful create-order left a payable order that no webhook could ever credit. Users only pay after this
    * returns, which is after gatewayOrderId is stored, so a webhook cannot arrive before the row can be matched.
+   *
+   * The same clientRequestId always means the same top-up and gateway order: a repeat gets the stored checkout back,
+   * or finishes a first try whose gateway call got no answer.
    */
-  async createOrder(createPaymentDto: CreatePayment): Promise<CreateOrderResponse> {
+  async createOrder(createPaymentDto: TopupRequest): Promise<CreateOrderResponse> {
+    const earlier = await this.findByClientRequest(createPaymentDto);
+    if (earlier) return this.replayTopup(earlier, createPaymentDto);
+
     // Switched off in the CMS, or no credentials: refused before any row exists (503, nothing to clean up).
     const provider = this.providerFactory.forNewTopup(createPaymentDto.gateway);
 
@@ -151,30 +174,83 @@ export class PaymentsService {
       createPaymentDto = { ...createPaymentDto, paymentMethods: config.checkout.paymentMethods };
     }
 
-    const payment = await this.walletTopupRepository.save(
-      this.walletTopupRepository.create({
-        referenceId: createPaymentDto.referenceId,
-        userId: createPaymentDto.userId,
-        gateway: createPaymentDto.gateway,
-        amount: createPaymentDto.amount, // paise: what we asked the gateway for, and the only amount we credit
-        currency: createPaymentDto.currency ?? 'INR',
-        status: PaymentStatus.PENDING,
-      }),
-    );
+    let payment: WalletTopups;
+    try {
+      payment = await this.walletTopupRepository.save(
+        this.walletTopupRepository.create({
+          clientRequestId: createPaymentDto.clientRequestId,
+          referenceId: createPaymentDto.referenceId,
+          userId: createPaymentDto.userId,
+          gateway: createPaymentDto.gateway,
+          amount: createPaymentDto.amount, // paise: what we asked the gateway for, and the only amount we credit
+          currency: createPaymentDto.currency ?? 'INR',
+          status: PaymentStatus.PENDING,
+        }),
+      );
+    } catch (error) {
+      // The same request sent twice at once: the other one inserted the row first.
+      const winner =
+        (error as { code?: string })?.code === UNIQUE_VIOLATION && (await this.findByClientRequest(createPaymentDto));
+      if (winner) return this.replayTopup(winner, createPaymentDto);
+      throw error;
+    }
+    return this.openGatewayOrder(provider, payment, createPaymentDto);
+  }
 
+  private findByClientRequest({ userId, clientRequestId }: TopupRequest): Promise<WalletTopups | null> {
+    return this.walletTopupRepository.findOne({ where: { userId, clientRequestId } });
+  }
+
+  private async replayTopup(payment: WalletTopups, request: TopupRequest): Promise<CreateOrderResponse> {
+    if (Number(payment.amount) !== request.amount) {
+      throw new ClientError({
+        context: 'PaymentsService.replayTopup',
+        code: ErrorCodes.REQUEST_ID_REUSED,
+        httpCode: HttpStatus.CONFLICT,
+        message: 'This request was already used for a different amount.',
+      });
+    }
+    if (payment.status !== PaymentStatus.PENDING) {
+      throw new ClientError({
+        context: 'PaymentsService.replayTopup',
+        code: ErrorCodes.PAYMENT_ALREADY_PROCESSED,
+        httpCode: HttpStatus.CONFLICT,
+        public: { message: 'This top-up has already finished. Start a new one.', topupId: payment.id },
+      });
+    }
+    if (payment.gatewayOrderId) return this.toCheckout(payment);
+
+    // The first try is still running, or its gateway call never got an answer. Same reference, same gateway order.
+    return this.openGatewayOrder(this.providerFactory.get(payment.gateway), payment, {
+      ...request,
+      gateway: payment.gateway,
+      referenceId: payment.referenceId,
+      paymentMethods: this.gatewaySettings.get(payment.gateway)?.config?.checkout.paymentMethods,
+    });
+  }
+
+  private toCheckout(payment: WalletTopups): CreateOrderResponse {
+    return {
+      ...payment.checkoutSession,
+      topupId: payment.id,
+      gateway: payment.gateway,
+      gatewayOrderId: payment.gatewayOrderId,
+      amount: Number(payment.amount),
+      currency: payment.currency,
+    };
+  }
+
+  /** Creates the gateway order for a pending top-up and stores it. The first stored order wins. */
+  private async openGatewayOrder(
+    provider: IPaymentProvider,
+    payment: WalletTopups,
+    createPaymentDto: CreatePayment,
+  ): Promise<CreateOrderResponse> {
     let result: CreateOrderResult;
     try {
-      result = await provider.createOrder(createPaymentDto);
+      result = await provider.createOrder({ ...createPaymentDto, idempotencyKey: payment.id });
     } catch (error) {
-      // No gateway order exists, so nothing can be paid against this row.
-      await this.walletTopupRepository.update(
-        { id: payment.id, status: PaymentStatus.PENDING },
-        {
-          status: PaymentStatus.FAILED,
-          gatewayResponse: { error: 'Gateway order creation failed' } as WalletTopups['gatewayResponse'],
-        },
-      );
-      throw error;
+      return this.refuseTopup(payment, error);
     }
 
     if (Number(result.amount) !== createPaymentDto.amount) {
@@ -184,13 +260,21 @@ export class PaymentsService {
       });
     }
 
-    // update(), not save(): only these columns, never a status a webhook may have set meanwhile.
-    await this.walletTopupRepository.update(payment.id, {
-      gatewayOrderId: result.gatewayOrderId,
-      currency: result.currency,
-      gatewayResponse: result.gatewayResponse as WalletTopups['gatewayResponse'], // free-form jsonb
-    });
-    payment.gatewayOrderId = result.gatewayOrderId;
+    // Only while no order is stored: of two repeats running at once, both must hand out the order webhooks can find.
+    await this.walletTopupRepository.update(
+      { id: payment.id, status: PaymentStatus.PENDING, gatewayOrderId: IsNull() },
+      {
+        gatewayOrderId: result.gatewayOrderId,
+        currency: result.currency,
+        checkoutSession: { key: result.key, paymentSessionId: result.paymentSessionId },
+        gatewayResponse: result.gatewayResponse as WalletTopups['gatewayResponse'], // free-form jsonb
+      },
+    );
+    const stored = await this.walletTopupRepository.findOneByOrFail({ id: payment.id });
+    if (!stored.gatewayOrderId) {
+      // Closed by the reconcile job while the gateway was answering. The order was never handed out, so nobody can pay it.
+      throw this.couldNotStart(HttpStatus.SERVICE_UNAVAILABLE);
+    }
 
     this.monitoring.info('Payment order created', {
       context: 'WalletLoadService.createOrder',
@@ -199,21 +283,106 @@ export class PaymentsService {
         userId: createPaymentDto.userId,
         gateway: createPaymentDto.gateway,
         amount: createPaymentDto.amount,
-        paymentSessionId: result?.paymentSessionId,
       },
     });
+    return this.toCheckout(stored);
+  }
 
-    delete result.gatewayResponse;
+  /**
+   * A definite refusal ends the top-up: no gateway order exists, so nothing can be paid. After a timeout or a gateway
+   * fault the order may exist, so the top-up stays pending: a repeat can finish it, and the reconcile job closes it.
+   */
+  private async refuseTopup(payment: WalletTopups, error: unknown): Promise<never> {
+    const refused = error instanceof GatewayOrderError && error.refused;
+    if (refused) {
+      await this.walletTopupRepository.update(
+        { id: payment.id, status: PaymentStatus.PENDING, gatewayOrderId: IsNull() },
+        {
+          status: PaymentStatus.FAILED,
+          gatewayResponse: { error: 'Gateway order creation failed' } as WalletTopups['gatewayResponse'],
+        },
+      );
+    }
+    this.monitoring.error(`Gateway order not created (${refused ? 'refused' : 'no clear answer'})`, {
+      context: 'PaymentsService.refuseTopup',
+      data: { topupId: payment.id, gateway: payment.gateway, reason: (error as Error)?.message },
+    });
+    throw this.couldNotStart(refused ? HttpStatus.BAD_GATEWAY : HttpStatus.SERVICE_UNAVAILABLE);
+  }
 
-    const returnData: CreateOrderResponse = {
-      ...result,
-      amount: createPaymentDto.amount,
-      topupId: payment.id,
-      gateway: createPaymentDto.gateway,
-      paymentSessionId: result.paymentSessionId,
-    };
+  private couldNotStart(httpCode: number): ClientError {
+    return new ClientError({
+      context: 'PaymentsService.createOrder',
+      code: ErrorCodes.PAYMENT_CREATION_FAILED,
+      httpCode,
+      public: { message: 'The payment could not be started. You have not been charged. Try again.' },
+    });
+  }
 
-    return returnData;
+  /**
+   * M12.1: settles a top-up from what the gateway says when asked, for when its webhook never came. The answer goes
+   * through the same lock and the same settling code as a webhook, so whichever comes first credits, and only once.
+   * Returns false when the gateway reports no final outcome.
+   */
+  async reconcileTopup(payment: WalletTopups, giveUp: boolean): Promise<boolean> {
+    if (!payment.gatewayOrderId) {
+      // No order id was ever stored, so none was handed to the app: nobody can have paid.
+      return this.closeUnpaid(payment, 'The payment was never started');
+    }
+    const state = await this.providerFactory.get(payment.gateway).fetchOrderState(payment.gatewayOrderId);
+    if (state.refunded) {
+      await this.closeUnpaid(payment, 'The payment was refunded');
+      await this.flagForReview(payment, 'Paid and then refunded at the gateway; not credited', {
+        gateway: payment.gateway,
+        gatewayOrderId: payment.gatewayOrderId,
+      });
+      return true;
+    }
+    if (state.payment) {
+      const { payment: paid } = state;
+      await this.settleLocked(paid, () =>
+        this.processWebhook(paid, payment.gateway, `reconcile:${paid.gatewayPaymentId}`),
+      );
+      return true;
+    }
+    if (giveUp && state.inProgress) throw new Error('A payment is still undecided at the gateway');
+    return state.closed || giveUp ? this.closeUnpaid(payment, 'No payment was made') : false;
+  }
+
+  /** PENDING → FAILED. A payment that still arrives later is credited all the same (SETTLE_FROM). */
+  private async closeUnpaid(payment: WalletTopups, reason: string): Promise<boolean> {
+    await this.dataSource.transaction(async (em) => {
+      const closed = await em.update(
+        WalletTopups,
+        {
+          id: payment.id,
+          status: PaymentStatus.PENDING,
+          // The order id we asked about: a repeat of the request may have stored one just now.
+          gatewayOrderId: payment.gatewayOrderId ?? IsNull(),
+        },
+        { status: PaymentStatus.FAILED },
+      );
+      if (closed.affected) await this.recordFailedAttempt(em, payment, reason, payment.gateway);
+    });
+    return true;
+  }
+
+  /** The reconcile job could not get an answer from the gateway in all its tries: a person has to look. */
+  flagUnanswered(payment: WalletTopups): Promise<void> {
+    return this.flagForReview(payment, 'The gateway never said whether this was paid; check its dashboard', {
+      gateway: payment.gateway,
+      gatewayOrderId: payment.gatewayOrderId,
+    });
+  }
+
+  /** One settlement at a time per gateway order. */
+  private async settleLocked({ gatewayOrderId }: WebhookResult, settle: () => Promise<void>): Promise<void> {
+    const lock = await this.redlock.lock([`lock:webhook:${gatewayOrderId}`], 10_000);
+    try {
+      await settle();
+    } finally {
+      await this.redlock.unlock(lock);
+    }
   }
 
   // Other methods (getPayment, listPayments, processRefund, etc.) would follow a similar pattern
@@ -263,17 +432,10 @@ export class PaymentsService {
       return;
     }
 
-    // acquire lock
-    const lockKey = `lock:webhook:${result.gatewayOrderId}`;
-    const lock = await this.redlock.lock([lockKey], 10_000);
-
-    try {
+    await this.settleLocked(result, async () => {
       await this.processWebhook(result, gateway, eventId);
-
       await this.webhookEventRepository.update({ id: claim.id }, { processedAt: new Date() });
-    } finally {
-      await this.redlock.unlock(lock);
-    }
+    });
   }
 
   /** A signed payload we cannot read is a 422 (the sender's problem), not a 500 from a TypeError deep in an adapter. */

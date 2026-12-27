@@ -10,6 +10,7 @@ import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { CMSRole } from '@shared/enums/cms-enums';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
+import { randomUUID } from 'crypto';
 import { TEST_ENV } from './setup/test-env';
 import { createTestApp } from './support/app';
 import { authHeader, loginAs } from './support/auth';
@@ -65,7 +66,7 @@ describe('Payment gateway and recharge provider config (Phase C)', () => {
       method: 'POST',
       url: '/wallet/topup-initiate',
       headers: authHeader(user.accessToken),
-      payload: { amount: rupees },
+      payload: { amount: rupees, clientRequestId: randomUUID() },
     });
     return { ...user, res };
   }

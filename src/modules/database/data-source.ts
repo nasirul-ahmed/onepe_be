@@ -22,6 +22,7 @@ const AppDataSource = new DataSource({
 
   // Production optimizations
   extra: {
+    options: '-c timezone=UTC', // like the app's own connection
     max: 20, // Maximum number of connections in the pool
     min: 5, // Minimum number of connections in the pool
     acquireTimeoutMillis: 60000, // Connection acquire timeout

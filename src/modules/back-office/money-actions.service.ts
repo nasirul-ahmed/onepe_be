@@ -6,7 +6,6 @@ import {
   MoneyActionStatus,
 } from '@modules/database/entities/cms-money-action.entity';
 import { ServiceOrderStatus } from '@modules/database/entities/service-order.entity';
-import { MAX_RETRIES } from '@modules/database/repositories/service-order.repository';
 import {
   MANUAL_SETTLE_MIN_AGE_MINUTES,
   ManualSettleRefused,
@@ -103,9 +102,9 @@ export class MoneyActionsService {
     return this.audit.audited(actor, 'money_action.request', 'money_action', async (m) => {
       const [order] = await m.query(
         `SELECT id, status, round(amount * 100)::bigint AS paise,
-                ("retryCount" >= $2 OR "createdAt" <= now() - make_interval(mins => $3)) AS settleable
+                ("needsReviewAt" IS NOT NULL OR "createdAt" <= now() - make_interval(mins => $2)) AS settleable
            FROM service_orders WHERE id = $1`,
-        [input.targetId, MAX_RETRIES, MANUAL_SETTLE_MIN_AGE_MINUTES],
+        [input.targetId, MANUAL_SETTLE_MIN_AGE_MINUTES],
       );
       if (!order) throw cmsError(ErrorCodes.CMS_ENTITY_NOT_FOUND, HttpStatus.NOT_FOUND, 'Recharge not found');
       if (![ServiceOrderStatus.PROCESSING, ServiceOrderStatus.PENDING].includes(order.status)) {

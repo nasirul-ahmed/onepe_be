@@ -20,6 +20,7 @@ import {
   CmsRechargeQueueController,
 } from './cms-money-actions.controller';
 import { CmsPaymentGatewaysController, CmsRechargeProvidersController } from './cms-payment-config.controller';
+import { CmsPlanPriceAlertsController } from './cms-plan-price-alerts.controller';
 import { CmsDashboardController, CmsReportsController } from './cms-reports.controller';
 import { CmsUsersController } from './cms-users.controller';
 
@@ -45,4 +46,5 @@ export const CMS_CONTROLLERS = [
   CmsFlaggedTopupsController,
   CmsAlertsController,
   CmsBankChecksController,
+  CmsPlanPriceAlertsController,
 ];

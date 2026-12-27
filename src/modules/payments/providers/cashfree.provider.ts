@@ -7,8 +7,17 @@ import { Currency } from '@shared/enums/wallet.enum';
 import { paiseToRupees, rupeesToPaise } from '@shared/helpers/money';
 import { Cashfree, CFEnvironment } from 'cashfree-pg';
 import { MonitoringService } from '../../monitoring';
-import { CreatePayment, WebhookResult } from '../interfaces/payment-provider.interface';
+import {
+  CreatePayment,
+  GatewayOrderError,
+  GatewayOrderState,
+  WebhookResult,
+} from '../interfaces/payment-provider.interface';
 import { BasePaymentProvider } from './base.provider';
+
+const REQUEST_OPTIONS = { timeout: 20_000 };
+/** Order states in which nobody can pay any more. */
+const CLOSED_ORDER_STATES = ['EXPIRED', 'TERMINATED'];
 
 @Injectable()
 export class CashfreeProvider extends BasePaymentProvider {
@@ -61,7 +70,18 @@ export class CashfreeProvider extends BasePaymentProvider {
         },
       };
 
-      const response = await this.client.PGCreateOrder(request);
+      const response = await this.client
+        .PGCreateOrder(
+          request,
+          undefined,
+          createPaymentDto.idempotencyKey, // Cashfree answers a repeat with the same order instead of an error
+          REQUEST_OPTIONS,
+        )
+        .catch((error) => {
+          // Our reference is their order id, so a conflict means an earlier try did create it: use that order.
+          if (error?.response?.status !== 409) throw error;
+          return this.client.PGFetchOrder(createPaymentDto.referenceId, undefined, undefined, REQUEST_OPTIONS);
+        });
       const order = response.data;
 
       // Not the whole order: it echoes customer_details (phone, email) and the payment_session_id.
@@ -86,8 +106,45 @@ export class CashfreeProvider extends BasePaymentProvider {
         error: _error,
         data: { transactionId: createPaymentDto.transactionId },
       });
-      throw _error;
+      throw GatewayOrderError.fromStatus('Cashfree could not create the order', error?.response?.status);
     }
+  }
+
+  async fetchOrderState(gatewayOrderId: string): Promise<GatewayOrderState> {
+    const { data: order } = await this.client.PGFetchOrder(gatewayOrderId, undefined, undefined, REQUEST_OPTIONS);
+    const { data: payments } = await this.client.PGOrderFetchPayments(
+      gatewayOrderId,
+      undefined,
+      undefined,
+      REQUEST_OPTIONS,
+    );
+    const paid = payments.find((payment) => String(payment.payment_status) === 'SUCCESS');
+    if (paid) {
+      // A refunded payment is still listed as SUCCESS; only the refunds show that the money went back.
+      const { data: refunds } = await this.client.PGOrderFetchRefunds(
+        gatewayOrderId,
+        undefined,
+        undefined,
+        REQUEST_OPTIONS,
+      );
+      if (refunds.some((refund) => !['CANCELLED', 'FAILED'].includes(String(refund.refund_status)))) {
+        return { closed: true, refunded: true };
+      }
+      return {
+        closed: true,
+        payment: {
+          gatewayOrderId,
+          gatewayPaymentId: String(paid.cf_payment_id),
+          amount: rupeesToPaise(paid.payment_amount), // Cashfree reports rupees
+          status: PaymentStatus.SUCCESS,
+        },
+      };
+    }
+    // Paid according to the order but not (yet) in its payments: no clear answer, so ask again later.
+    if (order.order_status === 'PAID') throw new Error(`Cashfree order ${gatewayOrderId} is paid, payment not listed`);
+    // A payment still in progress can succeed after the order has expired.
+    const inProgress = payments.some((payment) => String(payment.payment_status) === 'PENDING');
+    return { closed: CLOSED_ORDER_STATES.includes(order.order_status) && !inProgress, inProgress };
   }
 
   verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>, timestamp?: string): boolean {

@@ -44,7 +44,7 @@ export class ServiceOrderScheduler {
    *
    * Elapsed time is not an outcome: the provider may still have delivered the recharge. So this asks the
    * provider once more and only finalizes on a definite answer. Anything else leaves the hold in place
-   * and parks the order at the retry ceiling for a human to reconcile — releasing the funds here is what
+   * and parks the order for a human to reconcile — releasing the funds here is what
    * would hand out a free recharge when the provider later reports success.
    */
   @Cron(CronExpression.EVERY_MINUTE)
@@ -152,7 +152,7 @@ export class ServiceOrderScheduler {
       const order = await this.orderRepo.findById(orderId);
 
       // Re-read under the lock: another cron or instance may have finalized or parked it since the sweep query.
-      if (!order || !OPEN_STATUSES.includes(order.status) || order.retryCount >= MAX_RETRIES) return;
+      if (!order || !OPEN_STATUSES.includes(order.status) || order.needsReviewAt) return;
 
       const status = await this.queryProviderStatus(order);
 
@@ -173,8 +173,7 @@ export class ServiceOrderScheduler {
   }
 
   /**
-   * Unknown outcome. The hold stays, the order stays PENDING, and `retryCount` is pushed to the ceiling
-   * so neither cron picks it up again. This needs an operator or a reconciliation job to clear.
+   * Unknown outcome. The hold stays, the order stays PENDING, and `needsReviewAt` keeps both crons away from it. This needs an operator or a reconciliation job to clear.
    */
   private async parkForVerification(
     orderId: string,
@@ -185,6 +184,7 @@ export class ServiceOrderScheduler {
   ): Promise<void> {
     await this.orderRepo.update(orderId, {
       retryCount: MAX_RETRIES,
+      needsReviewAt: new Date(),
       failureReason: reason,
     });
 
@@ -242,12 +242,7 @@ export class ServiceOrderScheduler {
     try {
       const order = await this.orderRepo.findById(orderId);
       // Re-read under the lock: skip anything finalized or parked since the sweep query.
-      if (
-        !order ||
-        order.status !== ServiceOrderStatus.PENDING ||
-        order.retryCount >= MAX_RETRIES ||
-        !order.providerReferenceId
-      ) {
+      if (!order || order.status !== ServiceOrderStatus.PENDING || order.needsReviewAt || !order.providerReferenceId) {
         return;
       }
 

@@ -1,11 +1,33 @@
+import { AppConfigService } from '@configuration/app';
+import { IntegrationsConfigService } from '@configuration/integrations';
+import { HttpRequest, HttpRequestOptions, IHttpRequestOptions, IHttpResponse, MethodsEnum } from '@http-request';
 import { CacheService } from '@modules/cache/cache.service';
 import { MonitoringService } from '@monitoring';
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { ErrorCodes, OPERATOR_CODE_MAP, STATE_TO_CIRCLE } from '@shared/constants';
+import { ClientError } from '@shared/errors/client/client.error';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
-import { HttpRequest, HttpRequestOptions, IHttpRequestOptions, IHttpResponse, MethodsEnum } from '@http-request';
+import { isDevOnlyEnv } from '@shared/helpers/environment';
 
-const TTL_SECONDS = 0; //60 * 60 * 24 * 30; // 30 days — operator rarely changes
+/** Each lookup costs money and people rarely change operator, but a number can be ported any day. */
+const TTL_SECONDS = 7 * 24 * 60 * 60;
+
+/** The lookup API's answer, as far as we read it. */
+interface OperatorLookupResponse {
+  code: string;
+  /** The API's own spelling. */
+  opearor: string;
+  state: string;
+  type: string;
+}
+
+/** What development and tests get for every number while no lookup API is connected. */
+const SAMPLE_LOOKUP: OperatorLookupResponse = {
+  code: 'RJP',
+  opearor: 'Jio Prepaid',
+  state: 'MADHYA PRADESH',
+  type: 'PREPAID',
+};
 
 export interface OperatorDetectionResult {
   operatorId: string; // JIO | AIRTEL | VI | BSNL
@@ -21,6 +43,8 @@ export class OperatorDetectionService {
   constructor(
     private readonly monitor: MonitoringService,
     private readonly cacheService: CacheService,
+    private readonly integrations: IntegrationsConfigService,
+    private readonly appConfig: AppConfigService,
   ) {}
 
   protected async requestJson<Body, Response>(input: {
@@ -54,8 +78,6 @@ export class OperatorDetectionService {
     }
 
     const raw = await this.fetchFromProvider(mobileNumber);
-
-    console.log({ raw });
     const operatorId = this.normalizeOperatorCode(raw.code);
     const circle = this.normalizeCircle(raw.state);
 
@@ -91,60 +113,33 @@ export class OperatorDetectionService {
     };
   }
 
-  private async fetchFromProvider(mobileNumber: string): Promise<any> {
-    return {
-      status: 'success',
-      result: 0,
-      state: 'MADHYA PRADESH',
-      state_id: 18,
-      circleId: 18,
-      operatorId: 304,
-      opearor: 'Jio Prepaid',
-      code: 'RJP',
-      type: 'PREPAID',
-    };
-    try {
-      const options = new HttpRequestOptions({
-        method: MethodsEnum.GET,
-        url: process.env.MNP_LOOKUP_API_URL,
-      });
-      options.addParams({ number: mobileNumber, api_key: process.env.MNP_LOOKUP_API_KEY });
-
-      const res = await this.requestJson<any, any>({ httpRequestOptions: options });
-
-      //   if (!res) {
-      //     throw new NotValidServerError({
-      //       context: OperatorDetectionService.name,
-      //       code: ErrorCodes.INTERNAL_SERVER_ERROR,
-      //       message: `Operator API returned non-success: ${JSON.stringify(res.body)}`,
-      //     });
-      //   }
-
-      return res.body;
-    } catch (err) {
-      this.monitor.error(`Error fetching operator details for ${mobileNumber}`, {
-        error: err,
-      });
-      // return {
-      //   "circleId": 18,
-      //   "operatorId": 304
-      //   code: 'RJP',
-      //   opearor: 'Jio Prepaid',
-      //   state: 'ASSAM',
-      //   type: 'PREPAID',
-      // };
-
-      return {
-        status: 'success',
-        result: 0,
-        state: 'MADHYA PRADESH',
-        state_id: 18,
-        circleId: 18,
-        operatorId: 304,
-        opearor: 'Jio Prepaid',
-        code: 'RJP',
-        type: 'PREPAID',
-      };
+  /** Never guesses for a real customer: a wrong operator would sell them a plan that doesn't fit their number. */
+  private async fetchFromProvider(mobileNumber: string): Promise<OperatorLookupResponse> {
+    const { url, key } = this.integrations.operatorLookup;
+    if (!url || !key) {
+      if (isDevOnlyEnv(this.appConfig.env)) return SAMPLE_LOOKUP;
+      this.monitor.error('Operator lookup is not configured (MNP_LOOKUP_API_URL / MNP_LOOKUP_API_KEY)');
+      throw this.unavailable();
     }
+
+    const options = new HttpRequestOptions({ method: MethodsEnum.GET, url });
+    options.addParams({ number: mobileNumber, api_key: key });
+    const response = await this.requestJson<unknown, OperatorLookupResponse>({ httpRequestOptions: options });
+
+    if (!response.success || !response.body?.code || !response.body?.state) {
+      // Status only: the error object carries the request URL, and with it the API key and the phone number.
+      this.monitor.error('Operator lookup failed', { data: { status: response.status } });
+      throw this.unavailable();
+    }
+    return response.body;
+  }
+
+  private unavailable(): ClientError {
+    return new ClientError({
+      context: OperatorDetectionService.name,
+      code: ErrorCodes.SERVICE_UNAVAILABLE,
+      httpCode: HttpStatus.SERVICE_UNAVAILABLE,
+      public: { message: "We couldn't find the operator for this number. Try again in a moment." },
+    });
   }
 }

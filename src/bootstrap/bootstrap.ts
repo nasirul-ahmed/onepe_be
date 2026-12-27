@@ -1,15 +1,14 @@
 import { AppConfigService } from '@configuration/app';
-import { RedisClientConfigService } from '@configuration/redis-client';
 import { AppLogger, buildStartupLogger } from '@logger';
 import { MonitoringService } from '@monitoring';
 import { NestApplicationOptions } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { CatchAll } from '@shared/decorators/catch.decorator';
 import type { RawServerDefault } from 'fastify';
 import { parse as parseQueryString } from 'querystring';
 import { IBootstrapOptions } from './bootstrap.interface';
+import { restrictOrigins } from './cors';
 import { FrameworkEnum } from './framework.enum';
 
 const DEFAULT_BODY_LIMIT = 1_048_576;
@@ -38,21 +37,12 @@ export class PlatformBootstrap {
 
     this.registerBodyParsers(app);
 
-    if (options.startMicroservices) {
-      const redisClientConfig: RedisClientConfigService = app.get(RedisClientConfigService);
-
-      // we are using redis based microservices for all our services, so we can directly connect to it without checking the framework type
-      app.connectMicroservice<MicroserviceOptions>({ transport: Transport.REDIS, options: redisClientConfig.redis });
-
-      await app.startAllMicroservices();
-    }
-
     if (options.enableWebSockets) {
       // const redisConfigService = app.get(RedisClientConfigService);
       // app.useWebSocketAdapter(new RedisIoAdapter(app, redisConfigService));
     }
 
-    app.enableCors({ credentials: true, origin: true });
+    restrictOrigins(app, appConfig);
 
     for (const { plugin, options: pluginOptions } of options.plugins ?? []) {
       await app.register(plugin, pluginOptions);

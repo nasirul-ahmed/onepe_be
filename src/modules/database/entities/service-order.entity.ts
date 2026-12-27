@@ -1,4 +1,5 @@
-import { Column, CreateDateColumn, Entity, Index, PrimaryColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryColumn } from 'typeorm';
+import { User } from './user.entity';
 
 export enum ServiceType {
   MOBILE_RECHARGE = 'MOBILE_RECHARGE',
@@ -36,12 +37,26 @@ export const ORDER_TRANSITIONS: Record<ServiceOrderStatus, ServiceOrderStatus[]>
 @Index(['transactionId'])
 @Index('IDX_service_orders_created', ['createdAt']) // back office: all orders by date
 @Index('IDX_service_orders_status_created', ['status', 'createdAt']) // back office: pending queue, status filters
+@Index('IDX_service_orders_status_next_retry', ['status', 'nextRetryAt']) // status poller
+// M11.2: the same request sent twice can only ever create one order.
+@Index('UQ_service_orders_user_client_request', ['userId', 'clientRequestId'], {
+  unique: true,
+  where: '"clientRequestId" IS NOT NULL',
+})
 export class ServiceOrder {
   @PrimaryColumn()
   id: string; // SO_{uuid} — caller generates
 
-  @Column()
+  @Column('uuid')
   userId: string;
+
+  @ManyToOne(() => User)
+  @JoinColumn({ name: 'userId', foreignKeyConstraintName: 'FK_service_orders_user' })
+  user?: User;
+
+  /** The app's Idempotency-Key for this recharge attempt. Null on orders from before M11.2. */
+  @Column({ type: 'uuid', nullable: true })
+  clientRequestId: string | null;
 
   @Column()
   transactionId: string; // wallet Transaction.reference
@@ -86,6 +101,10 @@ export class ServiceOrder {
 
   @Column({ type: 'timestamptz', nullable: true })
   nextRetryAt: Date;
+
+  /** Set when the system has given up on finding the outcome: the money stays held until a person settles it. */
+  @Column({ type: 'timestamptz', nullable: true })
+  needsReviewAt: Date | null;
 
   // All service-specific fields live here
   @Column({ type: 'jsonb', default: {} })

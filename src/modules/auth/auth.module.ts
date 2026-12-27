@@ -5,6 +5,7 @@ import { User } from '@modules/database/entities/user.entity';
 import { JWTModule } from '@modules/jwt/jwt.module';
 import { LocalCacheModule } from '@modules/local-cache/localCache.module';
 import { SessionModule } from '@modules/session/session.module';
+import { SmsModule } from '@modules/sms/sms.module';
 import { MonitoringModule } from '@monitoring';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
@@ -20,6 +21,7 @@ import { OTPService } from './services/otp.service';
 @Module({
   imports: [
     MonitoringModule,
+    SmsModule,
     LocalCacheModule,
     RedisModule.forRootAsync({
       imports: [RedisClientConfigModule],

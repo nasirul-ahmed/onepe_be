@@ -6,7 +6,7 @@ import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
 import { spawnSync } from 'child_process';
-import { createHmac } from 'crypto';
+import { createHmac, randomUUID } from 'crypto';
 import { resolve } from 'path';
 import { TEST_ENV } from './setup/test-env';
 import { createTestApp } from './support/app';
@@ -50,7 +50,7 @@ describe('Demo payment gateway', () => {
       method: 'POST',
       url: '/wallet/topup-initiate',
       headers: authHeader(user.accessToken),
-      payload: { amount: rupees },
+      payload: { amount: rupees, clientRequestId: randomUUID() },
     });
     expect(res.statusCode).toBe(201);
     return {

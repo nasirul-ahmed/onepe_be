@@ -3,10 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { ServiceOrder, ServiceOrderStatus } from '../entities/service-order.entity';
 
-/**
- * Retry budget for provider polling. Also the marker the scheduler uses to park an order it could not
- * resolve: `retryCount >= MAX_RETRIES` takes an order out of both the poll and the expiry sweep.
- */
+/** Retry budget for provider polling. An order that uses it up is parked: `needsReviewAt` takes it out of every sweep. */
 export const MAX_RETRIES = 3;
 
 @Injectable()
@@ -44,6 +41,12 @@ export class ServiceOrderRepository {
     });
   }
 
+  /** The order an earlier send of the same request created (M11.2). Read it under the wallet lock to be sure. */
+  findByClientRequest(userId: string, clientRequestId: string, manager?: EntityManager): Promise<ServiceOrder | null> {
+    const repo = manager ? manager.getRepository(ServiceOrder) : this.repo;
+    return repo.findOne({ where: { userId, clientRequestId } });
+  }
+
   findByTransactionId(transactionId: string): Promise<ServiceOrder | null> {
     return this.repo.findOne({ where: { transactionId } });
   }
@@ -58,7 +61,7 @@ export class ServiceOrderRepository {
       .createQueryBuilder('o')
       .where('o.status = :status', { status: ServiceOrderStatus.PENDING })
       .andWhere('o.nextRetryAt <= :now', { now: new Date() })
-      .andWhere('o.retryCount < :max', { max: MAX_RETRIES })
+      .andWhere('o.needsReviewAt IS NULL')
       .orderBy('o.nextRetryAt', 'ASC')
       .limit(limit)
       .getMany();
@@ -81,7 +84,7 @@ export class ServiceOrderRepository {
       .set(data)
       .where('id = :id AND status IN (:...open)', {
         id,
-        open: [ServiceOrderStatus.PROCESSING, ServiceOrderStatus.PENDING],
+        open: [ServiceOrderStatus.INITIATED, ServiceOrderStatus.PROCESSING, ServiceOrderStatus.PENDING],
       })
       .execute();
   }
@@ -91,7 +94,7 @@ export class ServiceOrderRepository {
   }
 
   /**
-   * Bounded, and skips orders already parked at the retry ceiling — without that filter every sweep
+   * Bounded, and skips orders already parked for review — without that filter every sweep
    * would re-pick the same unresolved orders forever.
    *
    * Includes PROCESSING: an order is PROCESSING only while the provider call is in flight (provider timeouts
@@ -100,7 +103,7 @@ export class ServiceOrderRepository {
    */
   /**
    * INITIATED orders older than `before`: saved with their hold, but never claimed by the processor (it crashed, or
-   * the in-process event was lost). Parked ones (retryCount at the ceiling) are skipped like in findStaleOrders.
+   * the in-process event was lost). Parked ones (needsReviewAt set) are skipped like in findStaleOrders.
    */
   findUnclaimedOrders(olderThanMs: number, limit = 50): Promise<ServiceOrder[]> {
     return (
@@ -110,7 +113,7 @@ export class ServiceOrderRepository {
         // Database clock on both sides (createdAt is set by Postgres): an app server whose clock runs ahead must not
         // fail an order that was created a moment ago.
         .andWhere(`o.createdAt < now() - make_interval(secs => :secs)`, { secs: olderThanMs / 1000 })
-        .andWhere('o.retryCount < :max', { max: MAX_RETRIES })
+        .andWhere('o.needsReviewAt IS NULL')
         .orderBy('o.createdAt', 'ASC')
         .limit(limit)
         .getMany()
@@ -122,7 +125,7 @@ export class ServiceOrderRepository {
       .createQueryBuilder('o')
       .where('o.status IN (:...statuses)', { statuses: [ServiceOrderStatus.PENDING, ServiceOrderStatus.PROCESSING] })
       .andWhere('o.createdAt < :before', { before })
-      .andWhere('o.retryCount < :max', { max: MAX_RETRIES })
+      .andWhere('o.needsReviewAt IS NULL')
       .orderBy('o.createdAt', 'ASC')
       .limit(limit)
       .getMany();

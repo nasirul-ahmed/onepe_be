@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { PaymentStatus } from '@shared/enums/payment.enum';
 import { Currency } from '@shared/enums/wallet.enum';
 import { Expose, Type } from 'class-transformer';
-import { IsNumber } from 'class-validator';
+import { IsNumber, IsUUID } from 'class-validator';
 
 /** POST /wallet/topup-initiate. Amount is in RUPEES (max 2 decimals); range 1–50,000 is checked in the controller (INVALID_AMOUNT). */
 export class InitiateTopupDto {
@@ -10,6 +10,11 @@ export class InitiateTopupDto {
   @Type(() => Number)
   @IsNumber({ allowNaN: false, allowInfinity: false })
   amount: number;
+
+  /** Made by the app once per payment and sent again on a retry: the same id is always the same top-up (M11.2). */
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  clientRequestId: string;
 }
 
 export class ReserveDto {

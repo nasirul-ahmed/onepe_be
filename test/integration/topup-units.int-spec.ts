@@ -5,7 +5,7 @@ import { CashfreeProvider } from '@modules/payments/providers/cashfree.provider'
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PaymentStatus } from '@shared/enums/payment.enum';
 import { TransactionStatus, TransactionType } from '@shared/enums/transaction.enum';
-import { createHmac } from 'crypto';
+import { createHmac, randomUUID } from 'crypto';
 import { TEST_ENV } from './setup/test-env';
 import { createTestApp } from './support/app';
 import { authHeader, loginAs } from './support/auth';
@@ -53,7 +53,7 @@ describe('Money units: top-up and recharge', () => {
       method: 'POST',
       url: '/wallet/topup-initiate',
       headers: authHeader(accessToken),
-      payload: { amount },
+      payload: { amount, clientRequestId: randomUUID() },
     });
   }
 

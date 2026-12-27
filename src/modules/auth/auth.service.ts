@@ -47,7 +47,7 @@ export class AuthService {
         user = await this.usersService.createWithPhone(phone);
       }
 
-      await this.otpService.generateOTP(phone, type, user.id);
+      await this.otpService.sendOTP(phone, type, user.id);
 
       // we can use async storage to get user details in the processor and send notification instead of passing user details in the job data, we can optimize this in future
 
@@ -69,14 +69,13 @@ export class AuthService {
         } as NotificationPayload,
       });
 
-      this.monitor.info(`Notification queued for OTP request for user ${user.id} and phone ${phone}`);
+      this.monitor.info(`Notification queued for OTP request for user ${user.id}`);
 
       // The OTP is never returned to the caller: anyone who can reach this unauthenticated route would
-      // otherwise be able to log in as any phone number. Outside production OTPService stores the fixed
-      // code '123456'; in production delivery depends on an SMS provider, which is not integrated yet.
+      // otherwise be able to log in as any phone number.
       return { message: 'OTP sent successfully' };
     } catch (error) {
-      console.error('Error in requestOTP:', error);
+      this.monitor.warn('OTP request failed', { data: { reason: (error as Error)?.message } });
       throw error;
     }
   }

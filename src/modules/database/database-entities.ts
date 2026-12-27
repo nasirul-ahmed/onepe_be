@@ -13,6 +13,7 @@ import { OperatorCircle } from './entities/operator-circle.entity';
 import { OTP } from './entities/otp.entity';
 import { PaymentGatewayEntity } from './entities/payment-gateway.entity';
 import { PaymentWebhookEvent } from './entities/payment-webhook-event.entity';
+import { PlanPriceAlert } from './entities/plan-price-alert.entity';
 import { RechargeProviderEntity } from './entities/recharge-provider.entity';
 import { SearchItem } from './entities/search-item.entity';
 import { ServiceOrder } from './entities/service-order.entity';
@@ -57,4 +58,5 @@ export const DATABASE_ENTITIES = [
   CmsOwnerAlert,
   CmsMoneyAction,
   DailyBankCheck,
+  PlanPriceAlert,
 ];

@@ -2,6 +2,9 @@ import axios, { AxiosError, AxiosProxyConfig, AxiosRequestConfig, AxiosResponse,
 import { IHttpRequest, IHttpRequestOptions, IHttpResponse } from '../interfaces';
 import { HttpResponse } from './http-response';
 
+/** Without a limit a provider that never answers would hold the request, or a whole sync run, forever. */
+const REQUEST_TIMEOUT_MS = 20_000;
+
 export class HttpRequest<Options, Response> implements IHttpRequest<Options, Response> {
   options: IHttpRequestOptions<Options>;
 
@@ -31,6 +34,7 @@ export class HttpRequest<Options, Response> implements IHttpRequest<Options, Res
         proxy: false,
         responseType: this.options.responseType,
         params: this.options.queryParams,
+        timeout: REQUEST_TIMEOUT_MS,
       } as AxiosRequestConfig;
       if (this.options.proxy) {
         options.proxy = this.options.proxy as AxiosProxyConfig;

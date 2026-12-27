@@ -2,6 +2,11 @@ import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { Exclude } from 'class-transformer';
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
+export interface CheckoutSession {
+  key?: string;
+  paymentSessionId?: string;
+}
+
 @Entity('wallet_topups')
 @Index('UQ_wallet_topups_gateway_order_id', ['gatewayOrderId'], { unique: true })
 // Back office (BO1): date-ordered lists, per-customer history, status filters and lookup by gateway payment id.
@@ -10,6 +15,11 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Update
 @Index('IDX_wallet_topups_user_created', ['userId', 'createdAt'])
 @Index('IDX_wallet_topups_status_created', ['status', 'createdAt'])
 @Index('IDX_wallet_topups_gateway_payment_id', ['gatewayPaymentId'])
+// M11.2: the same request sent twice can only ever create one top-up.
+@Index('UQ_wallet_topups_user_client_request', ['userId', 'clientRequestId'], {
+  unique: true,
+  where: '"clientRequestId" IS NOT NULL',
+})
 export class WalletTopups {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -22,6 +32,15 @@ export class WalletTopups {
 
   @Column({ type: 'uuid' })
   userId: string;
+
+  /** The app's Idempotency-Key for this attempt. Null on top-ups from before M11.2. */
+  @Column({ type: 'uuid', nullable: true })
+  clientRequestId: string | null;
+
+  /** What the checkout needs (public ids only), so a repeated request opens the same gateway order. */
+  @Exclude()
+  @Column({ type: 'jsonb', nullable: true })
+  checkoutSession: CheckoutSession | null;
 
   @Column({
     type: 'bigint',
@@ -79,6 +98,7 @@ export class WalletTopups {
   @Column({ type: 'varchar', length: 500, nullable: true })
   webhookUrl: string;
 
+  /** How often the reconcile job has asked the gateway about this pending top-up (M12.1), and when it asks next. */
   @Exclude()
   @Column({ type: 'int', default: 0 })
   retryCount: number;

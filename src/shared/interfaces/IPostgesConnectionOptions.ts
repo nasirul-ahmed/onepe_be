@@ -11,6 +11,7 @@ export interface IPostgresConnectionOptions {
   migrationsTableName?: string;
   logging?: boolean | 'all' | ('query' | 'schema' | 'error' | 'warn' | 'info' | 'log' | 'migration')[];
   extra?: {
+    options?: string;
     max?: number;
     min?: number;
     acquireTimeoutMillis?: number;

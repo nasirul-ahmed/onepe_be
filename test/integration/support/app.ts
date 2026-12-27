@@ -1,4 +1,6 @@
 import { PlatformBootstrap } from '@bootstrap/bootstrap';
+import { restrictOrigins } from '@bootstrap/cors';
+import { AppConfigService } from '@configuration/app';
 import fastifyCookie from '@fastify/cookie';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { SchedulerRegistry } from '@nestjs/schedule';
@@ -8,7 +10,7 @@ import { AppModule } from '../../../src/app.module';
 
 /**
  * Boots the real AppModule on Fastify, configured like `src/main.ts` + `PlatformBootstrap.run`:
- * rawBody, the same JSON/urlencoded body parsers, the cookie plugin and the global validation pipe.
+ * rawBody, the same JSON/urlencoded body parsers and origin rules, the cookie plugin and the global validation pipe.
  * It does not listen on a port; send requests with `app.inject(...)`.
  *
  * Everything else is real: Postgres (onepe_test), Redis (test DB), BullMQ worker, guards. Crons are
@@ -26,6 +28,7 @@ export async function createTestApp(): Promise<NestFastifyApplication> {
   (new PlatformBootstrap() as unknown as { registerBodyParsers(a: NestFastifyApplication): void }).registerBodyParsers(
     app,
   );
+  restrictOrigins(app, app.get(AppConfigService));
   await app.register(fastifyCookie);
   app.useGlobalPipes(createValidationPipe());
 

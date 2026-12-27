@@ -1,3 +1,4 @@
+import { IntegrationsConfigModule } from '@configuration/integrations';
 import { MobilePlan } from '@modules/database/entities/mobile-plan.entity';
 import { OperatorCircle } from '@modules/database/entities/operator-circle.entity';
 import { OperatorCircleRepository } from '@modules/database/repositories/operator-circle.repository';
@@ -10,7 +11,12 @@ import { PlansSyncService } from './plans-sync.service';
 import { PlansService } from './plans.service';
 
 @Module({
-  imports: [MonitoringModule, CacheModule, TypeOrmModule.forFeature([MobilePlan, OperatorCircle])],
+  imports: [
+    IntegrationsConfigModule,
+    MonitoringModule,
+    CacheModule,
+    TypeOrmModule.forFeature([MobilePlan, OperatorCircle]),
+  ],
   providers: [OperatorCircleRepository, PlansService, PlansSyncService, PlanSyncScheduler],
   exports: [OperatorCircleRepository, PlansService, PlansSyncService],
 })

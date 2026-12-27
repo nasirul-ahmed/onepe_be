@@ -101,6 +101,7 @@ export class WalletController {
 
     const payload = {
       userId,
+      clientRequestId: body.clientRequestId,
       amount,
       phone,
       referenceId,
@@ -117,7 +118,6 @@ export class WalletController {
 
     return {
       ...response,
-      amount: Number(response.amount),
       currency: response.currency as Currency,
     };
   }

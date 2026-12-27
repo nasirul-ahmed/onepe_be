@@ -5,8 +5,16 @@ import { Currency } from '@shared/enums/wallet.enum';
 import Razorpay from 'razorpay';
 import { Orders } from 'razorpay/dist/types/orders';
 import { MonitoringService } from '../../monitoring';
-import { CreatePayment, WebhookResult } from '../interfaces/payment-provider.interface';
+import {
+  CreatePayment,
+  GatewayOrderError,
+  GatewayOrderState,
+  WebhookResult,
+} from '../interfaces/payment-provider.interface';
 import { BasePaymentProvider } from './base.provider';
+
+/** The SDK sets no timeout of its own. Without a limit one hung connection would hold up every other top-up. */
+const REQUEST_TIMEOUT_MS = 20_000;
 
 @Injectable()
 export class RazorpayProvider extends BasePaymentProvider {
@@ -30,6 +38,14 @@ export class RazorpayProvider extends BasePaymentProvider {
       key_secret: this.configService.razorpay.keySecret,
     });
     return this._client;
+  }
+
+  private async withTimeout<T>(request: Promise<T>): Promise<T> {
+    let timer: NodeJS.Timeout;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Razorpay did not answer in time')), REQUEST_TIMEOUT_MS);
+    });
+    return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
   }
 
   async createOrder<T = any>(createPaymentDto: CreatePayment): Promise<T> {
@@ -66,8 +82,28 @@ export class RazorpayProvider extends BasePaymentProvider {
         error: error.message,
         data: { transactionId: createPaymentDto.transactionId },
       });
-      throw error;
+      throw GatewayOrderError.fromStatus('Razorpay could not create the order', error?.statusCode);
     }
+  }
+
+  /** Razorpay orders never expire, so `closed` only follows a payment. */
+  async fetchOrderState(gatewayOrderId: string): Promise<GatewayOrderState> {
+    const { items } = await this.withTimeout(this.client.orders.fetchPayments(gatewayOrderId));
+    // A fully refunded payment is `refunded`; a partly refunded one stays `captured`.
+    if (items.some((payment) => payment.status === 'refunded' || Number(payment.amount_refunded) > 0)) {
+      return { closed: true, refunded: true };
+    }
+    const paid = items.find((payment) => payment.status === 'captured');
+    if (!paid) return { closed: false, inProgress: items.some((payment) => payment.status === 'authorized') };
+    return {
+      closed: true,
+      payment: {
+        gatewayOrderId,
+        gatewayPaymentId: paid.id,
+        amount: Number(paid.amount), // Razorpay reports paise
+        status: PaymentStatus.SUCCESS,
+      },
+    };
   }
 
   verifyWebhookSignature(signature: string, rawBody: Buffer<ArrayBufferLike>): boolean {

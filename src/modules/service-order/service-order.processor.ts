@@ -70,9 +70,13 @@ export class ServiceOrderProcessor {
     // The provider for new orders: switched on in the CMS, by priority, then recent success rate (Phase C).
     const provider = this.providerFactory.forNewOrder();
     if (!provider) {
-      // Every provider was switched off after this order was placed. It stays INITIATED, never reached a provider,
-      // and the expiry sweep releases its hold and fails it (M9.9).
+      // Every provider was switched off after this order was placed. It never reached one, so the money goes back at
+      // once instead of waiting for the expiry sweep (I1). Safe if another instance claims it meanwhile.
       this.monitor.warn(`Order ${orderId} not sent: no recharge provider is switched on`);
+      await this.failUnclaimed(
+        orderId,
+        'Recharges are unavailable right now — no recharge was attempted, money returned',
+      );
       return;
     }
 
@@ -118,7 +122,6 @@ export class ServiceOrderProcessor {
     }
   }
 
-  // Called by processor AND scheduler — shared finalization.
   /** Confirms the hold and marks the order SUCCESS in one transaction. Safe to call again for the same order. */
   async finalizeSuccess(orderId: string, providerReferenceId?: string): Promise<void> {
     await this.finalize(orderId, ServiceOrderStatus.SUCCESS, (order, manager) =>
@@ -154,7 +157,7 @@ export class ServiceOrderProcessor {
       throw new ManualSettleRefused(`The recharge is already ${order.status}; nothing was changed.`);
     }
     const ageMs = Date.now() - order.createdAt.getTime(); // timestamptz: a true instant, no time-zone drift
-    if (order.retryCount < MAX_RETRIES && ageMs < MANUAL_SETTLE_MIN_AGE_MINUTES * 60_000) {
+    if (!order.needsReviewAt && ageMs < MANUAL_SETTLE_MIN_AGE_MINUTES * 60_000) {
       throw new ManualSettleRefused(
         `The system is still working on this recharge; it can be settled by hand once it is parked or ${MANUAL_SETTLE_MIN_AGE_MINUTES} minutes old.`,
       );
@@ -307,14 +310,18 @@ export class ServiceOrderProcessor {
     return true;
   }
 
-  /** Same parking marker as the scheduler uses (retryCount at the ceiling), so no cron touches it again. */
+  /** Parked like the scheduler does it, so no cron touches it again. */
   private async parkConflict(orderId: string, attempted: ServiceOrderStatus, code: number): Promise<void> {
     const reason =
       code === ErrorCodes.HOLD_STATE_CONFLICT
         ? `Provider reported ${attempted}, but the wallet hold already ended the other way — needs manual reconciliation`
         : `Provider reported ${attempted}, but the wallet refused the step (ledger entry already exists, or the balance check failed) — needs manual reconciliation`;
     // Only while still open: a final order (settled by hand meanwhile) keeps its own failure reason.
-    await this.orderRepo.updateIfOpen(orderId, { retryCount: MAX_RETRIES, failureReason: reason });
+    await this.orderRepo.updateIfOpen(orderId, {
+      retryCount: MAX_RETRIES,
+      needsReviewAt: new Date(),
+      failureReason: reason,
+    });
     this.monitor.error(`Order ${orderId} needs manual verification: ${reason}`, {
       context: ServiceOrderProcessor.name,
       data: { orderId },
@@ -331,6 +338,7 @@ export class ServiceOrderProcessor {
       retryCount: currentRetryCount + 1,
       nextRetryAt: new Date(Date.now() + backoffSeconds * 1000),
       failureReason: reason, // stores last known reason, overwritten on next attempt
+      needsReviewAt: null, // the sweep may have parked it while the provider was slow; now it can be polled
     });
     if (!moved) {
       this.monitor.warn(`Order ${orderId} is no longer PROCESSING, not rescheduling`);

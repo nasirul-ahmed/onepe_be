@@ -232,13 +232,13 @@ export class MoneyRecordsService {
   /** One recharge order with the provider's raw answer and its hold/confirm/release entries. */
   async rechargeDetail(id: string) {
     const [order] = await this.dataSource.query(
-      `SELECT o.id, o."userId" AS user_id, u.phone, o."serviceType" AS service_type, o.status,
+      `SELECT o.id, o."userId"::text AS user_id, u.phone, o."serviceType" AS service_type, o.status,
               o."targetIdentifier" AS target, o.amount, o."providerId" AS provider_id,
               o."providerReferenceId" AS provider_reference_id, o."transactionId" AS transaction_id,
               o."failureReason" AS failure_reason, o."retryCount" AS retry_count, o."providerRaw" AS provider_raw,
               o.metadata, ${isoText('o."createdAt"', false)} AS created_at,
               ${isoText('o."completedAt"', false)} AS completed_at, ${isoText('o."nextRetryAt"', false)} AS next_retry_at
-         FROM service_orders o LEFT JOIN users u ON u.id::text = o."userId"
+         FROM service_orders o LEFT JOIN users u ON u.id = o."userId"
         WHERE o.id = $1`,
       [id],
     );
@@ -310,12 +310,12 @@ export class MoneyRecordsService {
     if (f.minRupees !== undefined) where.push(`${paise} >= ${params.add(rupeesToPaiseFilter(f.minRupees))}`);
     if (f.maxRupees !== undefined) where.push(`${paise} <= ${params.add(rupeesToPaiseFilter(f.maxRupees))}`);
     if (cursor) this.after(where, params, 'o."createdAt"', 'o.id', false, cursor);
-    return `SELECT 'recharge' AS kind, o.id, o."userId" AS user_id, u.phone, ${paise} AS amount_paise,
+    return `SELECT 'recharge' AS kind, o.id, o."userId"::text AS user_id, u.phone, ${paise} AS amount_paise,
                    o.status::text AS status, o."providerId" AS channel, o."transactionId" AS reference,
                    o."providerReferenceId" AS external_reference, o."targetIdentifier" AS target,
                    o.metadata->>'operatorId' AS operator, NULL AS review_reason, o."failureReason" AS failure_reason,
                    ${isoText('o."createdAt"', false)} AS created_at, o."createdAt" AS sort_at, o.id AS sort_id
-              FROM service_orders o LEFT JOIN users u ON u.id::text = o."userId"
+              FROM service_orders o LEFT JOIN users u ON u.id = o."userId"
              ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`;
   }
 

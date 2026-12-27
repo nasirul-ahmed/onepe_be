@@ -1,4 +1,5 @@
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { randomUUID } from 'crypto';
 import { TEST_ENV } from './setup/test-env';
 import { createTestApp } from './support/app';
 import { authHeader, loginAs } from './support/auth';
@@ -32,7 +33,7 @@ describe('Top-up status', () => {
       method: 'POST',
       url: '/wallet/topup-initiate',
       headers: authHeader(user.accessToken),
-      payload: { amount: 500 },
+      payload: { amount: 500, clientRequestId: randomUUID() },
     });
     expect(res.statusCode).toBe(201);
     return { ...user, order: res.json() as { topupId: string; gatewayOrderId: string } };

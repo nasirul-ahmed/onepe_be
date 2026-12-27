@@ -5,7 +5,12 @@ import { ErrorCodes } from '@shared/constants/error-codes';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
 import { Currency } from '@shared/enums/wallet.enum';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
-import { CreateOrderResult, CreatePayment, WebhookResult } from '../interfaces/payment-provider.interface';
+import {
+  CreateOrderResult,
+  CreatePayment,
+  GatewayOrderState,
+  WebhookResult,
+} from '../interfaces/payment-provider.interface';
 import { BasePaymentProvider } from './base.provider';
 
 /** Outcomes a demo webhook can carry. */
@@ -82,6 +87,11 @@ export class DemoPaymentProvider extends BasePaymentProvider {
       currency: dto.currency || Currency.INR,
       gatewayResponse: { simulated: true, gatewayOrderId, amount: dto.amount },
     };
+  }
+
+  /** Nothing is stored for a demo order: its only outcome is the webhook the tester sends. */
+  async fetchOrderState(): Promise<GatewayOrderState> {
+    return { closed: false };
   }
 
   /** Used by the demo completion endpoint to sign a webhook exactly as an external sender would. */

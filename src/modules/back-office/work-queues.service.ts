@@ -1,6 +1,5 @@
 import { CmsActor, CmsAuditService } from '@modules/cms/cms-audit.service';
 import { cmsError } from '@modules/cms/cms-errors';
-import { MAX_RETRIES } from '@modules/database/repositories/service-order.repository';
 import { MANUAL_SETTLE_MIN_AGE_MINUTES } from '@modules/service-order/service-order.processor';
 import { ServiceOrderScheduler } from '@modules/service-order/service-order.scheduler';
 import { HttpStatus, Injectable } from '@nestjs/common';
@@ -119,20 +118,20 @@ export class WorkQueuesService {
     const rows = await this.dataSource.query(
       `SELECT o.id, o."userId", u.phone, o."targetIdentifier" AS target, o.metadata->>'operatorId' AS operator,
               ${rupeesColumnToPaise('o.amount')} AS amount_paise, o.status, o."providerId", o."providerReferenceId",
-              o."retryCount" >= $1 AS parked, o."failureReason", o."retryCount",
+              o."needsReviewAt" IS NOT NULL AS parked, o."failureReason", o."retryCount",
               ${isoText('o."nextRetryAt"', false)} AS next_retry_at, ${isoText('o."createdAt"', false)} AS created_at,
               floor(extract(epoch FROM now() - o."createdAt") / 60)::int AS age_minutes,
               (o.status IN ('PROCESSING', 'PENDING')
-                AND (o."retryCount" >= $1 OR o."createdAt" <= now() - make_interval(mins => $3))) AS settleable,
+                AND (o."needsReviewAt" IS NOT NULL OR o."createdAt" <= now() - make_interval(mins => $2))) AS settleable,
               (SELECT a.id FROM cms_money_actions a
                 WHERE a."targetType" = 'service_order' AND a."targetId" = o.id
                   AND a.status = 'pending_approval' AND a."expiresAt" > now()) AS open_request_id
          FROM service_orders o
-         LEFT JOIN users u ON u.id::text = o."userId"
+         LEFT JOIN users u ON u.id = o."userId"
         WHERE o.status IN ('INITIATED', 'PROCESSING', 'PENDING')
         ORDER BY o."createdAt", o.id
-        LIMIT $2`,
-      [MAX_RETRIES, PENDING_QUEUE_CAP + 1, MANUAL_SETTLE_MIN_AGE_MINUTES],
+        LIMIT $1`,
+      [PENDING_QUEUE_CAP + 1, MANUAL_SETTLE_MIN_AGE_MINUTES],
     );
     return {
       truncated: rows.length > PENDING_QUEUE_CAP,

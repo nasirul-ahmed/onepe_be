@@ -1,6 +1,6 @@
 # onepe_be — backend
 
-NestJS 10 on Fastify 4, TypeORM, PostgreSQL 15, Redis 7, BullMQ. One app, port 4000. Yarn 4.
+NestJS 11 on Fastify 5, TypeORM, PostgreSQL 15, Redis 7, BullMQ. One app, port 4000. Yarn 4.
 General rules are in `../CLAUDE.md`. Features, routes and data model are in `README.md`.
 
 ## Commands
@@ -38,7 +38,10 @@ On Windows, use the upper-case `R:\` path; a lower-case one breaks TypeORM entit
 - **CMS:** admin routes live under `/cms/*` in `src/controllers/cms/`, guarded by `CmsAuthGuard` (+ `@CmsRoles`). Never reuse customer auth there. Every CMS write goes through `CmsAuditService.audited()` (audit row in the same transaction, cache cleared after commit).
 - **Errors:** OTP errors are 4xx but never 401, because the frontend refreshes the token on 401.
 - **Contract:** the route `/wallet/trasaction-history` is misspelled on purpose; the frontend uses it.
-- **Demo only:** the recharge provider is simulated, and there is no SMS provider. The dev OTP needs `OTP_DEV_BYPASS=true`.
+- **Payment starts:** recharges and top-ups need a `clientRequestId`; a repeat gets the first order. Recharges also need `expectedAmount`.
+- **Websites:** only listed ones may call the API (`src/bootstrap/cors.ts`). A new HTTP method must be added there too.
+- **Time:** the server runs on UTC. A new entry point imports `src/bootstrap/require-utc.ts` first.
+- **Not live yet:** the only recharge provider is the demo one, in development and test. SMS goes through Twilio once its keys are set. The dev OTP needs `OTP_DEV_BYPASS=true`.
 
 ## Tools and docs
 

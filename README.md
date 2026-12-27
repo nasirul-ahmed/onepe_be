@@ -45,13 +45,13 @@ Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy t
 
 | Area | Status | Notes |
 |---|---|---|
-| Phone OTP login, sessions, refresh, logout | Working for dev/demo | Fixed OTP only with `OTP_DEV_BYPASS` (dev/test); no SMS provider yet, so no production login (M12.7) |
+| Phone OTP login, sessions, refresh, logout | Working for dev/demo | Codes go out by SMS through Twilio once `TWILIO_*` is set (not tried with a real account yet). Fixed code only with `OTP_DEV_BYPASS` in dev/test |
 | User profile and preferences (saved contacts, notification prefs, theme, language) | Working | |
-| Wallet (balance, history) | Working | Integer paise, pessimistic row locks |
+| Wallet (balance, history) | Working | Integer paise, pessimistic row locks. Postgres refuses a negative balance |
 | Wallet top-up via payment gateway | Working | Default gateway, on/off and limits set in the CMS (`payment_gateways`, Phase C); demo gateway for local demos (M5); Cashfree and Razorpay adapters exist but are untested without keys |
-| Mobile recharge (initiate, status, operator detection) | Working with the demo provider only | No real recharge provider integrated yet |
+| Mobile recharge (initiate, status, operator detection) | Working with the demo provider only | No real recharge provider yet. The demo one exists only in dev/test, so production refuses recharges before holding money. Repeats are safe, and a changed price is refused: [docs/m14-launch-safety.md](../docs/m14-launch-safety.md) |
 | Service orders (history, provider stats) | Working | |
-| Mobile plans catalogue | Working | Data comes from a monthly sync, but the sync job is not enabled (see Known gaps) |
+| Mobile plans catalogue | Working | Refreshed from the plans API every day at 02:00 IST when `PLANS_API_URL` is set: one call per operator and circle |
 | Banners, service catalogue, search | Working | Edited from the CMS only (`/cms/*`); the app reads them |
 | Back office: customers, transactions, ledger (BO1) | Working | Read-only money views, CSV export, suspend and sign-out from the CMS. [docs/bo1-customers-transactions-ledger.md](../docs/bo1-customers-transactions-ledger.md) |
 | Back office: daily bank check (BO4) | Working | Staff type the company account's closing balance per IST day; compared with owed to users plus gateway money not paid in yet (per-gateway settlement days); a shortfall needs an explanation and alerts the owner; a checked day's report is locked; noon reminder. [docs/bo4-daily-bank-check.md](../docs/bo4-daily-bank-check.md) |
@@ -62,11 +62,12 @@ Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy t
 | Notifications (push, in-app, email, SMS channels) | Partly in use | Push is queued for login alerts, new-device logins, wallet credited, payment failed or refunded. Nothing notifies about recharge results |
 | Referrals / invitations | Parked | Compiles but is not wired into the app; code paths throw `NotImplementedException` |
 | Bill payments, DTH, FASTag, electricity, etc. | Not started | The `ServiceType` enum lists them; only mobile recharge has an implementation |
-| Refunds, reconciliation, double-entry ledger | Not started | |
+| Top-up reconciliation | Working | A job asks the gateway about top-ups with no result |
+| Refunds, double-entry ledger | Not started | |
 
 ## Tech stack
 
-- Node.js, TypeScript, NestJS 10 on Fastify 4; single deployable app, each process serves HTTP and the notification queue worker. Runs as one process (`yarn start:prod`) or a pm2 cluster of 4 (`yarn start:cluster`)
+- Node.js, TypeScript, NestJS 11 on Fastify 5; single deployable app, each process serves HTTP and the notification queue worker. Runs as one process (`yarn start:prod`) or a pm2 cluster of 4 (`yarn start:cluster`)
 - PostgreSQL 15 (source of truth) with TypeORM 0.3
 - Redis 7: cache, locks (Redlock), BullMQ queue; read-only for sessions created before Phase A
 - Payments: Razorpay and Cashfree. Push: Firebase Cloud Messaging
@@ -90,8 +91,9 @@ src/shared/                  enums, errors, guards, decorators, pipes, validator
 | `payments` | Gateway adapters (Cashfree, Razorpay), top-up orders, webhook handling |
 | `services/mobile-recharge` | Recharge initiation and operator detection |
 | `service-order` | Order lifecycle, async processing, scheduler, provider stats |
-| `provider` | Recharge provider adapters and selection (demo provider only) |
-| `mobile-plans` | Plan catalogue and the monthly sync from the plans API |
+| `provider` | Recharge provider adapters and selection (demo provider only, dev/test) |
+| `mobile-plans` | Plan catalogue and the daily sync from the plans API |
+| `sms` | Sends login codes (Twilio) |
 | `notification` | Push, email, SMS and in-app delivery through a BullMQ queue |
 | `banners`, `app-services`, `search` | Home-screen banners, service catalogue, search items |
 | `cms` | Admin accounts (`cms_users`), sign-in with TOTP, CMS sessions, `CmsAuthGuard` + `@CmsRoles`, audit log. Shares nothing with customer auth |
@@ -106,7 +108,7 @@ A global guard (`AuthContextGuard`) reads the access token, checks its session i
 
 | Route | Access | Purpose |
 |---|---|---|
-| `POST /auth/request-otp` | Public | Create an OTP for a phone number (creating the user if new). Returns the OTP in the response |
+| `POST /auth/request-otp` | Public | Create an OTP for a phone number (creating the user if new) and send it by SMS |
 | `POST /auth/verify-mobile-otp` | Public | Verify the OTP; returns an access token. Web: refresh token in an httpOnly cookie. Native (`X-Client-Platform: android\|ios`): refresh token in the body |
 | `POST /auth/refresh` | Cookie (web) / body (native) | Rotate: new access token and new refresh token; the old one stops working |
 | `POST /auth/logout` | Auth | End this session |
@@ -131,13 +133,13 @@ A global guard (`AuthContextGuard`) reads the access token, checks its session i
 | `GET /wallet/balance` | Current balance |
 | `POST /wallet/trasaction-history` | Paginated transactions (the route name is misspelled in the code; clients depend on it) |
 | `POST /wallet/topup-history` | Paginated top-ups |
-| `POST /wallet/topup-initiate` | Create a gateway order for a top-up (amount 1 to 50,000 INR) |
+| `POST /wallet/topup-initiate` | Create a gateway order for a top-up (amount 1 to 50,000 INR). Needs `clientRequestId`; a repeat returns the same order |
 
 **Recharge and orders** (auth)
 
 | Route | Purpose |
 |---|---|
-| `POST /services/mobile-recharge/initiate` | Place a recharge: holds the amount in the wallet and creates a service order |
+| `POST /services/mobile-recharge/initiate` | Place a recharge: holds the amount in the wallet and creates a service order. Needs `clientRequestId` and `expectedAmount` (rupees); 409 with `currentAmount` when the price changed |
 | `GET /services/mobile-recharge/status/:orderId` | Order status |
 | `GET /services/mobile-recharge/operator?number=` | Detect operator for a mobile number |
 | `GET /service-orders`, `GET /service-orders/:orderId` | Order history and detail |
@@ -183,6 +185,7 @@ Writes to these moved to the CMS in Phase B.
 | `POST /cms/money-actions`, `POST /cms/money-actions/:id/approve\|reject\|cancel` | super_admin, admin | Ask to force a recharge SUCCESS/FAILED; a different admin approves (runs it) or rejects; the maker withdraws. Audited, owner alerted |
 | `GET /cms/recharges/pending`, `POST /cms/recharges/:id/check-status` | Any; check: super_admin, admin | Open recharges oldest first; ask the provider now (settles only on a definite answer) |
 | `GET /cms/topups/flagged`, `POST /cms/topups/:id/review` | Any; review: super_admin, admin | Flagged top-ups; mark reviewed with a note (no money moves) |
+| `GET /cms/plan-price-alerts?state=`, `/count`; `POST /:id/review`, `/:id/plan-visibility`, `/:id/refresh-plans` | Any; acting: super_admin, admin | Recharges refused because the plan's price had changed; stop or restart selling the plan, refresh its operator's plans |
 | `GET /cms/bank-checks/day?date=`, `GET /cms/bank-checks/history` | super_admin, admin | A day's owed figure, gateway-money estimate and recorded check; the last 30 days |
 | `POST /cms/bank-checks`, `PATCH /cms/bank-checks/:date` | super_admin, admin; correcting: super_admin | Record a day's bank closing balance (once per day); correct it with a reason. Audited; shortfalls alert the owner |
 | `GET /cms/alerts`, `GET /cms/alerts/count`, `POST /cms/alerts/:id/seen`, `POST /cms/alerts/seen-all` | super_admin | Owner alerts |
@@ -228,7 +231,7 @@ Notifications go through a BullMQ queue (up to 3 attempts, exponential backoff).
 - **CMS:** `cms_users` (bcrypt password, encrypted TOTP secret, lockout), `cms_sessions`, `cms_audit_log` (insert-only, enforced by a trigger), `daily_money_snapshots` (one row per IST day, BO2), `cms_money_actions` (two-person requests; one open per recharge, unique per maker request key), `cms_owner_alerts` (BO3), `daily_bank_checks` (one per IST day, BO4)
 - **Money:** `wallets`, `wallet_ledger` (one entry per balance change, with the balance after), `transactions`, `wallet_topups` (with `reviewedAt`/`reviewedBy`/`reviewNote` for flagged ones, BO3)
 - **Settings:** `payment_gateways` (on/off, single default, `config` jsonb with no secrets), `recharge_providers` (on/off, priority)
-- **Orders:** `service_orders`, `operator_circles`, `mobile_plans`
+- **Orders:** `service_orders` (`needsReviewAt` = needs a person), `operator_circles`, `mobile_plans`, `plan_price_alerts`
 - **Content:** `app_banners`, `app_services`, `search_items`
 - **Notifications:** `notifications`
 - **Referrals (parked):** `invitations`, `invitation_configs`, `user_referral_stats`
@@ -245,18 +248,15 @@ Money rules that matter when touching this code:
 | Cashfree | Wallet top-ups, webhook | In use (sandbox or production by `CASHFREE_ENV`) |
 | Razorpay | Adapter and webhook | Implemented; used for top-ups when it is the default gateway in the CMS and its keys are set |
 | Firebase Cloud Messaging | Push notifications | Optional; enabled by config |
-| Plans API | Monthly mobile plan sync | Client written; sync job not running |
-| MNP lookup API | Operator detection for a number | In use when configured |
-| Demo recharge provider | Simulates recharges with a configurable success rate | The only provider |
+| Plans API | Daily mobile plan sync | Built, waiting for a vendor (`PLANS_API_URL`) |
+| Twilio | Login codes by SMS | Built, waiting for an account (`TWILIO_*`) |
+| MNP lookup API | Operator detection for a number | Built, waiting for a vendor; answers are kept 7 days |
+| Demo recharge provider | Simulates recharges with a configurable success rate | Development and test only |
 
 ## Known gaps
 
-Verified in the code at the time of writing. Detail and file references are in `CLAUDE.md` under Known issues.
-
-- **Scheduled jobs do not run.** The pending-order poller, stale-order expiry and monthly plan sync are written but the scheduler module is not enabled. A recharge stuck in `PENDING` is never polled, and its held funds stay held.
-- **Recharge results are not notified.** Push notifications are queued from auth and payments only, and they are queued straight onto the BullMQ queue after the database commit, so a crash in between loses the message.
-- **No real recharge provider.** Only the demo provider exists, so recharges are simulated.
-- **No rate limiting** is applied to OTP, login or payment endpoints.
-- **The OTP is returned by `POST /auth/request-otp`** and no SMS is sent, so anyone can log in as any phone number in production.
-- **The recharge amount is taken from the client** rather than from the selected plan.
-- **No refund API or reconciliation job** exists. A gateway refund after a wallet credit is flagged, not reversed.
+- **No real recharge provider.** The next step for going live, together with the vendors for plans, operator lookup and SMS.
+- **Recharge results are not notified.** Push notifications are queued from auth and payments only, straight after the database commit, so a crash in between loses the message.
+- **No refund API.** A gateway refund after a wallet credit is flagged, not reversed.
+- **`GET /health` doesn't check Postgres or Redis.**
+- **Behind a proxy, `req.ip` is the proxy's address** (no `trustProxy` setting yet), so limits per IP would count everyone together.

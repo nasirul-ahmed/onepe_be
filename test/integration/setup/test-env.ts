@@ -12,6 +12,7 @@ export const TEST_ENV: Record<string, string> = {
   NODE_ENV: 'test',
   PORT: '3999', // the app is never bound to a port in tests; requests go through Fastify inject
   FE_BASE_URL: 'http://localhost:3001',
+  CORS_ORIGINS: 'https://admin.onepe.test',
 
   POSTGRES_HOST: process.env.TEST_POSTGRES_HOST ?? 'localhost',
   POSTGRES_PORT: process.env.TEST_POSTGRES_PORT ?? '5432',
@@ -31,7 +32,6 @@ export const TEST_ENV: Record<string, string> = {
   REDIS_DB: TEST_REDIS_DB, // a separate logical DB: flushing it never touches dev data in DB 0
   REDIS_KEY_PREFIX: 'onepe_test:',
   REDIS_NAME_MASTER: '',
-
 
   JWT_SECRET: 'integration-test-jwt-secret',
   JWT_REFRESH_SECRET: 'integration-test-refresh-secret',
@@ -75,6 +75,13 @@ export const TEST_ENV: Record<string, string> = {
   PLANS_API_KEY: '',
   MNP_LOOKUP_API_URL: '',
   MNP_LOOKUP_API_KEY: '',
+
+  // Tests must never send a real SMS.
+  SMS_DAILY_LIMIT: '2000',
+  TWILIO_ACCOUNT_SID: '',
+  TWILIO_AUTH_TOKEN: '',
+  TWILIO_FROM: '',
+  TWILIO_MESSAGING_SERVICE_SID: '',
 
   FIREBASE_ENABLED: 'false',
   FIREBASE_SERVICE_ACCOUNT: '',

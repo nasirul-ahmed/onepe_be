@@ -1,26 +1,6 @@
-import { isValidObjectId, Types } from 'mongoose';
-
 interface ISensitiveMap {
   [key: string]: string;
 }
-
-export const checkValidObjectId = (id: any): boolean => {
-  if (!id) {
-    return true;
-  }
-  const stringId = id.toString().toLowerCase();
-
-  if (!isValidObjectId(stringId)) {
-    return false;
-  }
-
-  const result = new Types.ObjectId(`${stringId}`);
-  if (result.toString() != stringId) {
-    return false;
-  }
-
-  return true;
-};
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const blurProperty = (value: string): string => {
@@ -41,10 +21,6 @@ const hideSensitive = (data: unknown, sensitiveMap: ISensitiveMap, depth = 0, ma
 
   if (data?.['sendStatus']) {
     return '[Response]'; // someone tries to log express response
-  }
-
-  if (data && checkValidObjectId(data)) {
-    return data.toString();
   }
 
   if (Buffer.isBuffer(data)) {

@@ -5,6 +5,9 @@
  * or migrations, so this is how the first admin is made. The new admin sets up TOTP at their first sign-in.
  * Lines can also be piped in (email, first name, last name, password, password again) for scripted setups.
  */
+// organize-imports-ignore: the time zone must be set before anything else loads.
+import '../bootstrap/require-utc';
+
 import { AppConfigModule } from '@configuration/app';
 import { CMS_PASSWORD_MIN_LENGTH, CmsUsersService } from '@modules/cms/cms-users.service';
 import { CmsModule } from '@modules/cms/cms.module';

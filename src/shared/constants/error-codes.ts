@@ -29,6 +29,8 @@ export const ErrorCodes = {
   TRANSACTION_FAILED: 4001,
   TRANSACTION_PENDING: 4002,
   DUPLICATE_TRANSACTION: 4003,
+  /** The same clientRequestId was sent again with different details (M11.2). */
+  REQUEST_ID_REUSED: 4006,
   /** A hold was asked to end one way after it already ended the other way (confirm vs release). Needs a human. */
   HOLD_STATE_CONFLICT: 4004,
   /** A ledger entry already exists for a money operation that is only now being applied. Rolled back. */
@@ -93,6 +95,10 @@ export const ErrorCodes = {
   CIRCLE_NOT_FOUND: 10003,
   INVALID_PLAN_DATA: 10004,
   BULK_UPLOAD_FAILED: 10005,
+  /** The plan costs something else now than the price the user was shown (M11.9). Nothing was held. */
+  PLAN_PRICE_CHANGED: 10006,
+  /** The plan was withdrawn by the operator or hidden by staff. */
+  PLAN_UNAVAILABLE: 10007,
 
   // Payment errors (1000-1999)
   PAYMENT_NOT_FOUND: 11001,

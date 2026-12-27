@@ -2,6 +2,7 @@ import { MobilePlan } from '@modules/database/entities/mobile-plan.entity';
 import { ServiceOrder } from '@modules/database/entities/service-order.entity';
 import { Wallet } from '@modules/database/entities/wallet.entity';
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { randomUUID } from 'crypto';
 import { authHeader } from './auth';
 import { dataSourceOf } from './db';
 
@@ -24,7 +25,7 @@ export async function seedBalance(app: NestFastifyApplication, userId: string, b
 export async function initiateRecharge(
   app: NestFastifyApplication,
   accessToken: string,
-  input: { mobileNumber: string; plan: MobilePlan },
+  input: { mobileNumber: string; plan: MobilePlan; expectedAmount?: number; clientRequestId?: string },
   // Explicit type: the inferred one points into a nested light-my-request copy, which tsc can't name (TS2742).
 ): ReturnType<NestFastifyApplication['inject']> {
   return app.inject({
@@ -36,6 +37,8 @@ export async function initiateRecharge(
       operatorId: input.plan.operatorId,
       circleId: input.plan.circleId,
       planId: input.plan.id,
+      expectedAmount: input.expectedAmount ?? Number(input.plan.amount),
+      clientRequestId: input.clientRequestId ?? randomUUID(),
     },
   });
 }
