@@ -11,3 +11,8 @@ export interface PlanPriceMismatchEvent {
   currentPaise: number;
   userId: string;
 }
+
+/** After the commit that made an order successful: `{ orderId }`. */
+export const SERVICE_ORDER_SUCCEEDED_EVENT = 'service-order.succeeded';
+/** After the commit that credited a top-up: `{ topupId }`. */
+export const TOPUP_SUCCEEDED_EVENT = 'topup.succeeded';

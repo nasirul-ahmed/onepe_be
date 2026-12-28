@@ -1,20 +1,26 @@
-import { AppServiceType } from '@modules/database/entities/app-service';
+import { AppServiceType, SERVICE_SCREENS, ServiceScreen } from '@modules/database/entities/app-service';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
   Matches,
   Max,
+  MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
-/** One item of POST /app-services/bulk (the body is an array of these). */
+/**
+ * One new service. No defaults here: the update DTO is made from this class and would set them on every small edit.
+ * The database has the defaults.
+ */
 export class CreateAppServiceDto {
   @ApiProperty({ example: 'Mobile Recharge' })
   @IsString()
@@ -44,18 +50,33 @@ export class CreateAppServiceDto {
   @ApiPropertyOptional({ default: false })
   @IsOptional()
   @IsBoolean()
-  isPopular?: boolean = false;
+  isPopular?: boolean;
 
   @ApiPropertyOptional({ default: 0 })
   @IsOptional()
   @IsInt()
   @Min(0)
-  priority?: number = 0;
+  priority?: number;
 
-  @ApiProperty({ example: '/recharge/mobile' })
+  /** Which built-in screen the service opens. */
+  @ApiProperty({ enum: SERVICE_SCREENS })
+  @IsIn(SERVICE_SCREENS)
+  screen: ServiceScreen;
+
+  /** Which companies the bill payment screen lists. */
+  @ApiPropertyOptional({ example: 'electricity' })
+  @ValidateIf((service: CreateAppServiceDto) => service.screen === 'bill_payment' || service.billerCategory != null)
+  @IsString()
+  @Matches(/^[a-z0-9-]+$/, { message: 'billerCategory may only contain lowercase letters, digits and hyphens' })
+  @MaxLength(32)
+  billerCategory?: string | null;
+
+  /** Only for older app versions. */
+  @ApiPropertyOptional({ example: '/services/electricity' })
+  @IsOptional()
   @IsString()
   @MinLength(2)
-  route: string;
+  route?: string;
 
   @ApiPropertyOptional({ nullable: true, minimum: 0, maximum: 100 })
   @IsOptional()
@@ -79,10 +100,10 @@ export class CreateAppServiceDto {
   @IsOptional()
   @IsInt()
   @Min(0)
-  displayOrder?: number = 0;
+  displayOrder?: number;
 
   @ApiPropertyOptional({ default: true })
   @IsOptional()
   @IsBoolean()
-  isActive?: boolean = true;
+  isActive?: boolean;
 }

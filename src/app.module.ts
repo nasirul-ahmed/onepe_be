@@ -10,8 +10,10 @@ import { PlansModule } from '@modules/mobile-plans/plans.module';
 import { NotificationModule } from '@modules/notification/notification.module';
 import { PaymentsModule } from '@modules/payments/payments.module';
 import { ProviderModule } from '@modules/provider/provider.module';
+import { RewardsModule } from '@modules/rewards/rewards.module';
 import { SearchModule } from '@modules/search/search.module';
 import { ServiceOrderModule } from '@modules/service-order/service-order.module';
+import { BillsModule } from '@modules/services/bills/bills.module';
 import { MobileRechargeModule } from '@modules/services/mobile-recharge/mobile-recharge.module';
 import { SessionModule } from '@modules/session/session.module';
 import { UsersModule } from '@modules/users/users.module';
@@ -28,11 +30,13 @@ import { SerializerInterceptor } from '@shared/interceptors/serializer.intercept
 import { AppServicesController } from './controllers/app-services.controller';
 import { AuthController } from './controllers/auth.controller';
 import { BannerController } from './controllers/banner.controller';
+import { BillsController } from './controllers/bills.controller';
 import { CMS_CONTROLLERS } from './controllers/cms';
 import { DemoPaymentsController } from './controllers/demo-payments.controller';
 import { HealthController } from './controllers/health.controller';
 import { PlansController } from './controllers/mobile-plans.controller';
 import { MobileRechargeController } from './controllers/mobile-recharge.controller';
+import { InvitesController, RewardsController } from './controllers/rewards.controller';
 import { SearchController } from './controllers/search.controller';
 import { ServiceOrderController } from './controllers/service-order.controller';
 import { UserController } from './controllers/user.controller';
@@ -59,6 +63,8 @@ import { WebhookController } from './controllers/webhook.controller';
     AppServiceModule,
     SessionModule,
     MobileRechargeModule,
+    BillsModule,
+    RewardsModule,
     ServiceOrderModule,
     PlansModule,
     NotificationModule,
@@ -78,7 +84,10 @@ import { WebhookController } from './controllers/webhook.controller';
     WebhookController,
     DemoPaymentsController,
     MobileRechargeController,
+    BillsController,
     ServiceOrderController,
+    RewardsController,
+    InvitesController,
     PlansController,
     ...CMS_CONTROLLERS,
   ],

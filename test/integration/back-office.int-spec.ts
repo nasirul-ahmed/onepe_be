@@ -252,6 +252,81 @@ describe('Back office BO1: customers, transactions, ledger', () => {
     });
   });
 
+  describe('numbered pages', () => {
+    const MINUTE = (n: number) => `2026-12-20 10:${String(n).padStart(2, '0')}:00`;
+
+    it('gives the total, and every row exactly once across the pages, also when rows share a time', async () => {
+      const user = await customer();
+      for (let i = 0; i < 4; i++) {
+        await insertTopup(user.userId, { amountPaise: 100 + i, at: MINUTE(i) });
+        await insertRecharge(user.userId, { rupees: `${i + 1}.00`, at: `${MINUTE(i)}+00` });
+      }
+      const pages = [];
+      for (const n of [1, 2, 3]) pages.push((await get(`/cms/transactions?page=${n}&limit=3`)).json());
+
+      expect(pages.map((p) => [p.page, p.items.length, p.total, p.totalCapped])).toEqual([
+        [1, 3, 8, false],
+        [2, 3, 8, false],
+        [3, 2, 8, false],
+      ]);
+      const byPage = pages.flatMap((p) => p.items.map((r: { id: string }) => r.id));
+      const straight = (await get('/cms/transactions?limit=100')).json().items.map((r: { id: string }) => r.id);
+      expect(byPage).toEqual(straight);
+      expect(new Set(byPage).size).toBe(8);
+
+      // Filters apply to the total too, and a page past the end is empty but still says how many there are.
+      expect((await get('/cms/transactions?page=1&kind=topup')).json().total).toBe(4);
+      expect((await get('/cms/transactions?page=9&limit=3')).json()).toMatchObject({ items: [], total: 8 });
+      expect((await get('/cms/transactions?page=1&kind=recharge&outcome=refunded')).json()).toMatchObject({
+        items: [],
+        total: 0,
+      });
+    });
+
+    it('keeps later pages still while new payments arrive, for transactions, ledger and customers', async () => {
+      const user = await customer();
+      const wallet = app.get(WalletService);
+      const credit = (key: string) =>
+        wallet.creditWallet({
+          userId: user.userId,
+          amount: 100,
+          description: key,
+          reference: key,
+          idempotencyKey: key,
+        });
+      for (const key of ['K1', 'K2', 'K3']) {
+        await insertTopup(user.userId, { amountPaise: 100 });
+        await credit(key);
+      }
+      await customer();
+      await customer();
+
+      const addRow: Record<string, () => Promise<unknown>> = {
+        transactions: () => insertTopup(user.userId, { amountPaise: 999 }),
+        ledger: () => credit('K4'),
+        customers: () => customer(),
+      };
+      for (const [list, add] of Object.entries(addRow)) {
+        const first = (await get(`/cms/${list}?page=1&limit=2`)).json();
+        const second = async (asOf?: string) =>
+          (await get(`/cms/${list}?page=2&limit=2${asOf ? `&asOf=${encodeURIComponent(asOf)}` : ''}`)).json();
+        const before = await second(first.asOf);
+        await add();
+        expect(await second(first.asOf)).toEqual(before);
+        expect(before).toMatchObject({ total: 3, asOf: first.asOf });
+        expect((await second()).total).toBe(4); // without asOf the new row counts
+      }
+    });
+
+    it('refuses pages beyond the limit and malformed values', async () => {
+      expect((await get('/cms/transactions?page=501&limit=100')).statusCode).toBe(422);
+      expect((await get('/cms/transactions?page=500&limit=100')).statusCode).toBe(200);
+      for (const query of ['page=0', 'page=x', 'page=1&asOf=yesterday', 'page=1&asOf=2026-13-45T00:00:00Z']) {
+        expect((await get(`/cms/ledger?${query}`)).statusCode).toBe(422);
+      }
+    });
+  });
+
   describe('ledger and customer page', () => {
     it('lists ledger entries across wallets and for one customer, and the customer page shows money, sessions and history', async () => {
       const a = await customer();

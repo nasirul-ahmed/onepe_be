@@ -1,5 +1,6 @@
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { NotValidClientError } from '@shared/errors/client/not-valid.error';
+import type { DataSource } from 'typeorm';
 
 /**
  * Shared SQL pieces for the back office (BO1+): IST day boundaries, time-zone-safe timestamps, money units and
@@ -104,3 +105,63 @@ export function badFilter(message: string) {
 
 /** pg returns bigint as text; amounts in paise stay well inside Number's exact range. */
 export const toNumber = (value: unknown): number => (value === null || value === undefined ? 0 : Number(value));
+
+/** The furthest row a numbered list opens, and the highest total it counts to. Keeps the slowest page near 0.1 s. */
+export const MAX_LISTED_ROWS = 50_000;
+
+export interface PageRequest {
+  page: number;
+  limit: number;
+  /** `asOf` from the first page: later pages leave out newer rows, so nothing shifts while someone reads. */
+  asOf?: string;
+}
+
+export interface NumberedPage<T> {
+  items: T[];
+  page: number;
+  limit: number;
+  total: number;
+  /** More than MAX_LISTED_ROWS match; `total` is that maximum. */
+  totalCapped: boolean;
+  asOf: string;
+}
+
+/** One list's SQL, shared by cursor pages and numbered pages. Both statements use the same `values`. */
+export interface ListQuery {
+  values: unknown[];
+  rows: (take: number, offset?: number) => string;
+  count: (cap: number) => string;
+}
+
+/** Runs one numbered page. `build` gets the `asOf` moment as UTC text; null means no row can match the filters. */
+export async function numberedPage<T>(
+  dataSource: DataSource,
+  request: PageRequest,
+  build: (asOfUtc: string) => ListQuery | null,
+  map: (row: Record<string, unknown>) => T,
+): Promise<NumberedPage<T>> {
+  const { page, limit } = request;
+  if (page * limit > MAX_LISTED_ROWS) {
+    throw badFilter(`Only the newest ${MAX_LISTED_ROWS} rows can be opened. Choose a shorter date range.`);
+  }
+  if (request.asOf && Number.isNaN(Date.parse(request.asOf))) throw badFilter('asOf is not a valid time.');
+  // The database's clock, because it also stamps createdAt.
+  const asOf: string =
+    request.asOf ?? (await dataSource.query(`SELECT ${isoText('clock_timestamp()', false)} AS now`))[0].now;
+
+  const query = build(asOf.replace('T', ' ').replace('Z', ''));
+  if (!query) return { items: [], page, limit, total: 0, totalCapped: false, asOf };
+
+  const [rows, [{ count }]] = await Promise.all([
+    dataSource.query(query.rows(limit, (page - 1) * limit), query.values),
+    dataSource.query(query.count(MAX_LISTED_ROWS + 1), query.values),
+  ]);
+  return {
+    items: rows.map(map),
+    page,
+    limit,
+    total: Math.min(Number(count), MAX_LISTED_ROWS),
+    totalCapped: Number(count) > MAX_LISTED_ROWS,
+    asOf,
+  };
+}

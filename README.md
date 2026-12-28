@@ -60,8 +60,8 @@ Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy t
 | Gateway and recharge provider settings (Phase C) | Working | Edited in the CMS; secrets stay in env. [docs/phase-c-payment-config.md](../docs/phase-c-payment-config.md) |
 | Admin CMS (Phase B) | Working | Email + password + mandatory TOTP, roles, insert-only audit log, `onepe_admin` app. [docs/phase-b-cms.md](../docs/phase-b-cms.md) |
 | Notifications (push, in-app, email, SMS channels) | Partly in use | Push is queued for login alerts, new-device logins, wallet credited, payment failed or refunded. Nothing notifies about recharge results |
-| Referrals / invitations | Parked | Compiles but is not wired into the app; code paths throw `NotImplementedException` |
-| Bill payments, DTH, FASTag, electricity, etc. | Not started | The `ServiceType` enum lists them; only mobile recharge has an implementation |
+| Invites and scratch cards | Working | ₹5 per new user for the inviter; a card for the first recharge and first top-up; cash or brand coupons, managed in the CMS. [docs/m15-services-rewards.md](../docs/m15-services-rewards.md) |
+| Bill payments (DTH, FASTag, electricity, water, gas, credit card, insurance, education) | Working on the demo provider | Billers, 15-minute bill quotes and payment from the wallet. No real provider yet. [docs/m15-services-rewards.md](../docs/m15-services-rewards.md) |
 | Top-up reconciliation | Working | A job asks the gateway about top-ups with no result |
 | Refunds, double-entry ledger | Not started | |
 
@@ -90,6 +90,8 @@ src/shared/                  enums, errors, guards, decorators, pipes, validator
 | `wallet`, `transactions` | Wallet balance, holds, credits, ledger, transaction records |
 | `payments` | Gateway adapters (Cashfree, Razorpay), top-up orders, webhook handling |
 | `services/mobile-recharge` | Recharge initiation and operator detection |
+| `services/bills` | Biller list, bill quotes, bill payment |
+| `rewards` | Invites, scratch cards, campaigns and prizes |
 | `service-order` | Order lifecycle, async processing, scheduler, provider stats |
 | `provider` | Recharge provider adapters and selection (demo provider only, dev/test) |
 | `mobile-plans` | Plan catalogue and the daily sync from the plans API |
@@ -98,7 +100,6 @@ src/shared/                  enums, errors, guards, decorators, pipes, validator
 | `banners`, `app-services`, `search` | Home-screen banners, service catalogue, search items |
 | `cms` | Admin accounts (`cms_users`), sign-in with TOTP, CMS sessions, `CmsAuthGuard` + `@CmsRoles`, audit log. Shares nothing with customer auth |
 | `cache`, `local-cache`, `redlock`, `monitoring`, `app-logger`, `database` | Infrastructure |
-| `invitations` | Parked (see Feature status) |
 
 ## API overview
 
@@ -142,8 +143,18 @@ A global guard (`AuthContextGuard`) reads the access token, checks its session i
 | `POST /services/mobile-recharge/initiate` | Place a recharge: holds the amount in the wallet and creates a service order. Needs `clientRequestId` and `expectedAmount` (rupees); 409 with `currentAmount` when the price changed |
 | `GET /services/mobile-recharge/status/:orderId` | Order status |
 | `GET /services/mobile-recharge/operator?number=` | Detect operator for a mobile number |
+| `GET /bills/billers?service=` | Companies of a service |
+| `POST /bills/fetch` | Get a bill (`service`, `billerId`, `inputs`); returns a quote valid for 15 minutes |
+| `POST /bills/pay` | Pay a quote (`quoteId`, `amount` in rupees, `clientRequestId`) |
 | `GET /service-orders`, `GET /service-orders/:orderId` | Order history and detail |
 | `GET /plans`, `GET /plans/categories` | Mobile plans and plan categories |
+
+**Rewards and invites** (auth)
+
+| Route | Purpose |
+|---|---|
+| `GET /rewards`, `POST /rewards/:id/scratch` | Scratch cards; the prize is sent only by the scratch call |
+| `GET /invites/me`, `POST /invites/claim` | Own code and friends; use a friend's code |
 
 **Catalogue and content** (`/banners`, `/app-services`, `/search`, public reads)
 
@@ -166,6 +177,10 @@ Writes to these moved to the CMS in Phase B.
 | `POST /cms/banners`, `PATCH`, `DELETE /cms/banners/:id` | super_admin, admin, editor | Create, edit, delete |
 | `GET /cms/app-services` | Any | All services, active or not |
 | `POST /cms/app-services`, `POST /cms/app-services/bulk`, `PATCH /cms/app-services/:id` | super_admin, admin, editor | Create, import many, edit (including switching off) |
+| `GET /cms/billers`, `PATCH /cms/billers/:id` | Any; super_admin, admin, editor | Companies from the bill provider; switch one on or off |
+| `GET /cms/rewards` | Any | Campaigns, budgets, prizes and what was given |
+| `PATCH /cms/rewards/campaigns/:trigger`, `POST …/:trigger/prizes`, `PATCH /cms/rewards/prizes/:id` | super_admin | Reward settings and prizes |
+| `POST /cms/rewards/prizes/:id/codes` | super_admin, admin | Add coupon codes |
 | `GET /cms/search-items` | Any | All search items |
 | `POST /cms/search-items`, `PATCH`, `DELETE /cms/search-items/:id` | super_admin, admin, editor | Create, edit, delete |
 | `GET /cms/provider-stats` | Any | Recharge provider success rates |
@@ -231,10 +246,10 @@ Notifications go through a BullMQ queue (up to 3 attempts, exponential backoff).
 - **CMS:** `cms_users` (bcrypt password, encrypted TOTP secret, lockout), `cms_sessions`, `cms_audit_log` (insert-only, enforced by a trigger), `daily_money_snapshots` (one row per IST day, BO2), `cms_money_actions` (two-person requests; one open per recharge, unique per maker request key), `cms_owner_alerts` (BO3), `daily_bank_checks` (one per IST day, BO4)
 - **Money:** `wallets`, `wallet_ledger` (one entry per balance change, with the balance after), `transactions`, `wallet_topups` (with `reviewedAt`/`reviewedBy`/`reviewNote` for flagged ones, BO3)
 - **Settings:** `payment_gateways` (on/off, single default, `config` jsonb with no secrets), `recharge_providers` (on/off, priority)
-- **Orders:** `service_orders` (`needsReviewAt` = needs a person), `operator_circles`, `mobile_plans`, `plan_price_alerts`
+- **Orders:** `service_orders` (`needsReviewAt` = needs a person), `billers`, `bill_quotes`, `operator_circles`, `mobile_plans`, `plan_price_alerts`
 - **Content:** `app_banners`, `app_services`, `search_items`
 - **Notifications:** `notifications`
-- **Referrals (parked):** `invitations`, `invitation_configs`, `user_referral_stats`
+- **Rewards:** `reward_campaigns`, `reward_prizes`, `reward_coupon_codes`, `scratch_cards`, `referrals`
 
 Money rules that matter when touching this code:
 - Wallet, ledger, transactions and top-ups store integer **paise**. `service_orders.amount` and `mobile_plans` store decimal **rupees**. Convert explicitly.

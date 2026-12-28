@@ -62,6 +62,8 @@ export interface BankCheckDay {
   topupsByGateway: Snapshot['gateways'];
   topupSuccessPaise: number | null;
   rechargeSuccessPaise: number | null;
+  /** Invite and scratch card money given that day. It raises what users are owed, but no customer paid it in. */
+  rewardsPaidPaise: number;
   unsettled: { totalPaise: number; byGateway: UnsettledGateway[] };
   tolerancePaise: number;
   check: BankCheckView | null;
@@ -110,7 +112,11 @@ export class BankChecksService {
 
   async day(day: string): Promise<BankCheckDay> {
     this.assertOver(day);
-    const [snapshot, check] = await Promise.all([this.snapshots.read(day), this.read(day)]);
+    const [snapshot, check, rewardsPaidPaise] = await Promise.all([
+      this.snapshots.read(day),
+      this.read(day),
+      this.rewardsPaid(day),
+    ]);
     const unsettled = await this.unsettled(day, owedCutoff(day, snapshot), this.dataSource);
     const why = whyNotCheckable(snapshot, day);
     return {
@@ -128,10 +134,20 @@ export class BankChecksService {
       topupsByGateway: snapshot?.gateways ?? [],
       topupSuccessPaise: snapshot?.figures.topups.successPaise ?? null,
       rechargeSuccessPaise: snapshot?.figures.recharges.successPaise ?? null,
+      rewardsPaidPaise,
       unsettled,
       tolerancePaise: BANK_CHECK_TOLERANCE_PAISE,
       check,
     };
+  }
+
+  private async rewardsPaid(day: string): Promise<number> {
+    const [{ paise }] = await this.dataSource.query(
+      `SELECT COALESCE(sum(amount), 0)::bigint AS paise FROM transactions
+        WHERE provider = 'REWARD' AND "createdAt" >= $1::timestamp AND "createdAt" < $2::timestamp`,
+      [istDayStartUtc(day), istDayEndUtc(day)],
+    );
+    return toNumber(paise);
   }
 
   async history(now = Date.now()): Promise<BankCheckHistory> {

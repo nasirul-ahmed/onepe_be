@@ -22,6 +22,7 @@ import {
 import { CmsPaymentGatewaysController, CmsRechargeProvidersController } from './cms-payment-config.controller';
 import { CmsPlanPriceAlertsController } from './cms-plan-price-alerts.controller';
 import { CmsDashboardController, CmsReportsController } from './cms-reports.controller';
+import { CmsBillersController, CmsRewardsController } from './cms-rewards.controller';
 import { CmsUsersController } from './cms-users.controller';
 
 /** Every `/cms/*` controller (Phase B; payment config: Phase C; back office: BO1+). */
@@ -47,4 +48,6 @@ export const CMS_CONTROLLERS = [
   CmsAlertsController,
   CmsBankChecksController,
   CmsPlanPriceAlertsController,
+  CmsBillersController,
+  CmsRewardsController,
 ];

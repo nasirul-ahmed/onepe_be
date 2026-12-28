@@ -1,3 +1,4 @@
+import { ServiceType } from '@modules/database/entities/service-order.entity';
 import { Logger } from '@nestjs/common';
 import {
   IServiceProvider,
@@ -21,6 +22,7 @@ export abstract class BaseServiceProvider implements IServiceProvider {
   abstract processRequest(request: ProviderRequest): Promise<ProviderResponse>;
   abstract checkStatus(request: ProviderStatusRequest): Promise<ProviderResponse>;
   abstract supports(operatorId: string): boolean;
+  abstract handles(serviceType: ServiceType): boolean;
 
   protected createSuccessResponse(
     providerReferenceId: string,

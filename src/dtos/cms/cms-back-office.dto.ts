@@ -1,3 +1,4 @@
+import { MAX_LISTED_ROWS, type PageRequest } from '@modules/back-office/back-office-sql';
 import { MoneyOutcome, MoneyRecordKind } from '@modules/back-office/money-records.service';
 import {
   MONEY_ACTION_KINDS,
@@ -46,7 +47,23 @@ class CursorPageDto {
   cursor?: string;
 }
 
-class DateRangeDto extends CursorPageDto {
+/** Long lists can also be opened by page number. `page` wins over `cursor`. */
+class NumberedPageDto extends CursorPageDto {
+  @ApiPropertyOptional({ description: 'Page number from 1; the answer then has the total instead of nextCursor' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_LISTED_ROWS)
+  page?: number;
+
+  @ApiPropertyOptional({ description: 'asOf from page 1, so rows added since do not shift the later pages' })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/, { message: 'asOf must be a UTC time' })
+  asOf?: string;
+}
+
+class DateRangeDto extends NumberedPageDto {
   @ApiPropertyOptional({ example: '2026-12-01', description: 'First IST day, inclusive' })
   @IsOptional()
   @Matches(IST_DATE, { message: `from ${IST_DATE_MESSAGE}` })
@@ -58,6 +75,11 @@ class DateRangeDto extends CursorPageDto {
   to?: string;
 }
 
+/** Set when the caller asked for a numbered page. */
+export function pageRequest({ page, limit, asOf }: NumberedPageDto): PageRequest | undefined {
+  return page ? { page, limit, asOf } : undefined;
+}
+
 export class CmsSearchQueryDto {
   @ApiPropertyOptional({ example: '9876543210' })
   @IsString()
@@ -66,7 +88,7 @@ export class CmsSearchQueryDto {
   q: string;
 }
 
-export class CmsCustomersQueryDto extends CursorPageDto {
+export class CmsCustomersQueryDto extends NumberedPageDto {
   @ApiPropertyOptional({ enum: UserStatus })
   @IsOptional()
   @IsEnum(UserStatus)

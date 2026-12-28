@@ -1,5 +1,7 @@
 import { AppService } from './entities/app-service';
 import { Banner } from './entities/banner.entity';
+import { BillQuote } from './entities/bill-quote.entity';
+import { Biller } from './entities/biller.entity';
 import { CmsAuditLog } from './entities/cms-audit-log.entity';
 import { CmsMoneyAction } from './entities/cms-money-action.entity';
 import { CmsOwnerAlert } from './entities/cms-owner-alert.entity';
@@ -15,6 +17,11 @@ import { PaymentGatewayEntity } from './entities/payment-gateway.entity';
 import { PaymentWebhookEvent } from './entities/payment-webhook-event.entity';
 import { PlanPriceAlert } from './entities/plan-price-alert.entity';
 import { RechargeProviderEntity } from './entities/recharge-provider.entity';
+import { Referral } from './entities/referral.entity';
+import { RewardCampaign } from './entities/reward-campaign.entity';
+import { RewardCouponCode } from './entities/reward-coupon-code.entity';
+import { RewardPrize } from './entities/reward-prize.entity';
+import { ScratchCard } from './entities/scratch-card.entity';
 import { SearchItem } from './entities/search-item.entity';
 import { ServiceOrder } from './entities/service-order.entity';
 import { Transaction } from './entities/transaction.entity';
@@ -59,4 +66,11 @@ export const DATABASE_ENTITIES = [
   CmsMoneyAction,
   DailyBankCheck,
   PlanPriceAlert,
+  Biller,
+  BillQuote,
+  Referral,
+  RewardCampaign,
+  RewardPrize,
+  ScratchCard,
+  RewardCouponCode,
 ];

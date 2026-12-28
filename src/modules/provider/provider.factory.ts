@@ -1,8 +1,9 @@
 import { AppConfigService } from '@configuration/app';
+import { ServiceType } from '@modules/database/entities/service-order.entity';
 import { MonitoringService } from '@monitoring';
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { isDevOnlyEnv } from '@shared/helpers/environment';
-import { IServiceProvider } from './interfaces/provider.interface';
+import { IBillProvider, IServiceProvider, isBillProvider } from './interfaces/provider.interface';
 import { ProviderStatsService } from './provider-stats.service';
 import { DemoProvider } from './providers/demo.provider';
 import { RechargeProviderSettingsService } from './recharge-provider-settings.service';
@@ -55,21 +56,34 @@ export class ProviderFactory implements OnModuleInit {
   }
 
   /**
-   * The provider for a NEW recharge: registered and switched on in the CMS, lowest priority number first; among
-   * equals, the one with the best recent success rate. Undefined when every provider is switched off.
+   * The provider for a NEW order of this kind: able to handle it, registered and switched on in the CMS, lowest priority number first; among
+   * equals, the one with the best recent success rate. Undefined when none is left. A bill can only be paid by the
+   * provider that listed its biller: pass that provider's code as `only`.
    * Orders already taken never come through here: status checks use find() with the order's own providerId.
    */
-  forNewOrder(): IServiceProvider | undefined {
-    const candidates = this.settings.all().filter((s) => s.isActive && this.providerRegistry.has(s.code));
+  forNewOrder(serviceType = ServiceType.MOBILE_RECHARGE, only?: string): IServiceProvider | undefined {
+    const candidates = this.settings
+      .all()
+      .filter(
+        (s) => s.isActive && this.providerRegistry.get(s.code)?.handles(serviceType) && (!only || s.code === only),
+      );
     if (!candidates.length) return undefined;
     const top = candidates.filter((s) => s.priority === candidates[0].priority);
     const chosen = top.find((s) => s.code === this.leaderId) ?? top[0];
     return this.providerRegistry.get(chosen.code);
   }
 
-  /** Whether a new recharge could start right now; checked before any money is held. */
-  canTakeNewOrders(): boolean {
-    return this.forNewOrder() !== undefined;
+  /** Whether a new order could start right now; checked before any money is held. */
+  canTakeNewOrders(serviceType = ServiceType.MOBILE_RECHARGE, only?: string): boolean {
+    return this.forNewOrder(serviceType, only) !== undefined;
+  }
+
+  billProviders(): IBillProvider[] {
+    return this.getAll().filter(isBillProvider);
+  }
+
+  billProvider(code: string): IBillProvider | undefined {
+    return this.billProviders().find((p) => p.getId() === code);
   }
 
   isRegistered(code: string): boolean {

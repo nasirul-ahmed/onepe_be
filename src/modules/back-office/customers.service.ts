@@ -6,7 +6,20 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { UserStatus } from '@shared/enums/user-enums';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
-import { cursorUtc, decodeCursor, encodeCursor, isoText, Params, toNumber, utcParam } from './back-office-sql';
+import {
+  Cursor,
+  cursorUtc,
+  decodeCursor,
+  encodeCursor,
+  isoText,
+  ListQuery,
+  NumberedPage,
+  numberedPage,
+  PageRequest,
+  Params,
+  toNumber,
+  utcParam,
+} from './back-office-sql';
 import { MoneyRecordsService } from './money-records.service';
 import { OwnerAlertsService } from './owner-alerts.service';
 
@@ -30,6 +43,21 @@ export interface CustomerListItem {
   heldPaise: number;
   createdAt: string;
 }
+
+export interface CustomerFilters {
+  status?: UserStatus;
+  phone?: string;
+}
+
+const toListItem = (r: Record<string, unknown>): CustomerListItem => ({
+  id: String(r.id),
+  phone: (r.phone as string) ?? null,
+  name: fullName(r.first_name, r.last_name),
+  status: r.status as UserStatus,
+  balancePaise: toNumber(r.balance),
+  heldPaise: toNumber(r.held),
+  createdAt: String(r.created_at),
+});
 
 export type CustomerAction = 'suspend' | 'unsuspend' | 'revoke_sessions';
 
@@ -108,44 +136,50 @@ export class CustomersService {
     return hits;
   }
 
-  async list(filters: { status?: UserStatus; phone?: string }, limit: number, rawCursor?: string) {
-    const cursor = decodeCursor(rawCursor);
+  async list(filters: CustomerFilters, limit: number, rawCursor?: string) {
+    const query = this.listQuery(filters, { cursor: decodeCursor(rawCursor) });
+    if (!query) return { items: [], nextCursor: null };
+    const rows: Record<string, unknown>[] = await this.dataSource.query(query.rows(limit + 1), query.values);
+    const more = rows.length > limit;
+    const slice = more ? rows.slice(0, limit) : rows;
+    const last = slice[slice.length - 1];
+    return {
+      items: slice.map(toListItem),
+      nextCursor: more && last ? encodeCursor({ t: String(last.created_at), id: String(last.id) }) : null,
+    };
+  }
+
+  listPage(filters: CustomerFilters, request: PageRequest): Promise<NumberedPage<CustomerListItem>> {
+    return numberedPage(this.dataSource, request, (asOfUtc) => this.listQuery(filters, { asOfUtc }), toListItem);
+  }
+
+  private listQuery(filters: CustomerFilters, start: { cursor?: Cursor; asOfUtc?: string }): ListQuery | null {
+    const { cursor, asOfUtc } = start;
     const params = new Params();
     const where: string[] = [];
     if (filters.status) where.push(`u.status = ${params.add(filters.status)}`);
     if (filters.phone) {
       const phone = normalisePhone(filters.phone);
-      if (!phone) return { items: [], nextCursor: null };
+      if (!phone) return null;
       where.push(`u.phone = ${params.add(phone)}`);
     }
+    if (asOfUtc) where.push(`u."createdAt" <= ${utcParam(params.add(asOfUtc), true)}`);
     if (cursor) {
       const t = utcParam(params.add(cursorUtc(cursor)), true);
       const id = params.add(cursor.id);
       where.push(`(u."createdAt" < ${t} OR (u."createdAt" = ${t} AND u.id::text < ${id}))`);
     }
-    const rows: Record<string, unknown>[] = await this.dataSource.query(
-      `SELECT u.id::text AS id, u.phone, u."firstName" AS first_name, u."lastName" AS last_name, u.status,
+    const filter = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    return {
+      values: params.values,
+      rows: (take, offset = 0) => `
+       SELECT u.id::text AS id, u.phone, u."firstName" AS first_name, u."lastName" AS last_name, u.status,
               w.balance, w."heldBalance" AS held, ${isoText('u."createdAt"', true)} AS created_at
          FROM users u LEFT JOIN wallets w ON w."userId" = u.id
-        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+        ${filter}
         ORDER BY u."createdAt" DESC, u.id DESC
-        LIMIT ${limit + 1}`,
-      params.values,
-    );
-    const more = rows.length > limit;
-    const slice = more ? rows.slice(0, limit) : rows;
-    const last = slice[slice.length - 1];
-    return {
-      items: slice.map((r): CustomerListItem => ({
-        id: String(r.id),
-        phone: (r.phone as string) ?? null,
-        name: fullName(r.first_name, r.last_name),
-        status: r.status as UserStatus,
-        balancePaise: toNumber(r.balance),
-        heldPaise: toNumber(r.held),
-        createdAt: String(r.created_at),
-      })),
-      nextCursor: more && last ? encodeCursor({ t: String(last.created_at), id: String(last.id) }) : null,
+        LIMIT ${take} OFFSET ${offset}`,
+      count: (cap) => `SELECT count(*) FROM (SELECT 1 FROM users u ${filter} LIMIT ${cap}) counted`,
     };
   }
 

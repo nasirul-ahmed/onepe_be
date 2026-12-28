@@ -1,10 +1,24 @@
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { PaginationRequestDto } from '@shared/dtos/pagination-request.dto';
-import { IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 import { CreateAppServiceDto } from '../app-services.dto';
 import { AddSearchItemDto } from '../search.dto';
 
 export class UpdateAppServiceDto extends PartialType(CreateAppServiceDto) {}
+
+export class CmsBillersQueryDto {
+  @ApiPropertyOptional({ example: 'electricity' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  category?: string;
+}
+
+export class SwitchBillerDto {
+  @ApiProperty()
+  @IsBoolean()
+  isActive: boolean;
+}
 
 /** Search items have a caller-chosen id (the table's primary key is not generated). */
 export class CreateSearchItemDto extends AddSearchItemDto {

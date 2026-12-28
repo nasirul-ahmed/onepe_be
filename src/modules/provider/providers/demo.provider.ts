@@ -1,7 +1,8 @@
 import { CacheService } from '@modules/cache/cache.service';
 import { Injectable } from '@nestjs/common';
 import {
-  IServiceProvider,
+  FetchBillRequest,
+  IBillProvider,
   ProviderRequest,
   ProviderResponse,
   ProviderStatus,
@@ -9,6 +10,7 @@ import {
   ServiceProviderConfig,
 } from '../interfaces/provider.interface';
 import { BaseServiceProvider } from './base.provider';
+import { DEMO_BILLERS, demoBill } from './demo-bills';
 
 const DEMO_TTL_SECONDS = 3600;
 
@@ -31,7 +33,7 @@ export const DEMO_SCENARIO_BY_LAST_DIGIT: Readonly<Record<string, DemoScenario>>
 type PendingResolution = ProviderStatus.SUCCESS | ProviderStatus.FAILED;
 
 @Injectable()
-export class DemoProvider extends BaseServiceProvider implements IServiceProvider {
+export class DemoProvider extends BaseServiceProvider implements IBillProvider {
   constructor(private readonly cacheService: CacheService) {
     super({ name: 'Demo Provider', timeout: 5000, enabled: true } as ServiceProviderConfig);
   }
@@ -43,6 +45,19 @@ export class DemoProvider extends BaseServiceProvider implements IServiceProvide
   supports(_operatorId: string): boolean {
     return true;
   } // demo supports all
+
+  handles(): boolean {
+    return true;
+  }
+
+  listBillers() {
+    return Promise.resolve(DEMO_BILLERS);
+  }
+
+  async fetchBill(request: FetchBillRequest) {
+    await this.delay(400); // simulate network
+    return demoBill(request);
+  }
 
   async processRequest(req: ProviderRequest): Promise<ProviderResponse> {
     await this.delay(1000); // simulate network

@@ -1,5 +1,5 @@
 import { CacheService } from '@modules/cache/cache.service';
-import { AppService } from '@modules/database/entities/app-service';
+import { AppService, ServiceScreen } from '@modules/database/entities/app-service';
 import { MonitoringService } from '@monitoring';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -9,7 +9,8 @@ import { EntityManager, Repository } from 'typeorm';
 
 @Injectable()
 export class AppServices {
-  private CACHE_KEY = 'app:services';
+  /** v2: lists cached before the services moved into the database would otherwise stay for ever. */
+  private CACHE_KEY = 'app:services:v2';
 
   constructor(
     private readonly cacheService: CacheService,
@@ -93,13 +94,25 @@ export class AppServices {
     return services;
   }
 
+  /** The service if it is switched on. Never cached: it decides whether money may move. */
+  getLive(slug: string): Promise<AppService | null> {
+    return this.appServiceRepository.findOne({ where: { slug, isActive: true } });
+  }
+
+  /** True when staff have switched off every service on this screen. */
+  async isScreenOff(screen: ServiceScreen): Promise<boolean> {
+    const services = await this.appServiceRepository.find({ where: { screen }, select: ['id', 'isActive'] });
+    return services.length > 0 && services.every((service) => !service.isActive);
+  }
+
+  /** What the app may show; a hidden service looks like one that doesn't exist. */
   async getBySlug(slug: string): Promise<AppService | null> {
     const key = `${this.CACHE_KEY}:${slug}`;
     const cached = await this.cacheService.getCache<AppService>(key);
 
     if (cached) return cached;
 
-    const service = await this.appServiceRepository.findOne({ where: { slug } });
+    const service = await this.appServiceRepository.findOne({ where: { slug, isActive: true } });
 
     await this.cacheService.setCache({ key, data: service, expire: 0 });
     return service;

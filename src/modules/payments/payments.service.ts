@@ -7,9 +7,11 @@ import { RedlockClient } from '@modules/redlock/redlock.client';
 import { WalletService } from '@modules/wallet/wallet.service';
 import { InjectQueue } from '@nestjs/bullmq';
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { NOTIFICATION_QUEUE } from '@shared/constants';
 import { ErrorCodes } from '@shared/constants/error-codes';
+import { TOPUP_SUCCEEDED_EVENT } from '@shared/constants/events';
 import { NotificationJobType } from '@shared/enums/notification-queue.enum';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
@@ -94,6 +96,7 @@ export class PaymentsService {
     private readonly redlock: RedlockClient,
     private readonly providerFactory: PaymentProviderFactory,
     private readonly gatewaySettings: PaymentGatewaySettingsService,
+    private readonly eventEmitter: EventEmitter2,
     @InjectQueue(NOTIFICATION_QUEUE) private readonly notificationQueue: Queue,
     @InjectRepository(WalletTopups) private readonly walletTopupRepository: Repository<WalletTopups>,
     @InjectRepository(PaymentWebhookEvent) private readonly webhookEventRepository: Repository<PaymentWebhookEvent>,
@@ -618,6 +621,7 @@ export class PaymentsService {
     }
     if (!outcome) return;
 
+    this.eventEmitter.emit(TOPUP_SUCCEEDED_EVENT, { topupId: payment.id });
     await this.notify(
       payment.userId,
       'Wallet Credited',

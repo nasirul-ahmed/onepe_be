@@ -3,9 +3,9 @@ import { MAX_RETRIES, ServiceOrderRepository } from '@modules/database/repositor
 import { ProviderStatsService } from '@modules/provider/provider-stats.service';
 import { MonitoringService } from '@monitoring';
 import { Injectable } from '@nestjs/common';
-import { OnEvent } from '@nestjs/event-emitter';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { ErrorCodes } from '@shared/constants/error-codes';
-import { SERVICE_ORDER_PROCESS_EVENT } from '@shared/constants/events';
+import { SERVICE_ORDER_PROCESS_EVENT, SERVICE_ORDER_SUCCEEDED_EVENT } from '@shared/constants/events';
 import { DataSource, EntityManager } from 'typeorm';
 import { ProviderStatus } from '../provider/interfaces/provider.interface';
 import { ProviderFactory } from '../provider/provider.factory';
@@ -49,6 +49,7 @@ export class ServiceOrderProcessor {
     private readonly providerStats: ProviderStatsService,
     private readonly orderRepo: ServiceOrderRepository,
     private readonly dataSource: DataSource,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   @OnEvent(SERVICE_ORDER_PROCESS_EVENT, { async: true })
@@ -68,15 +69,12 @@ export class ServiceOrderProcessor {
     }
 
     // The provider for new orders: switched on in the CMS, by priority, then recent success rate (Phase C).
-    const provider = this.providerFactory.forNewOrder();
+    const provider = this.providerFactory.forNewOrder(order.serviceType, order.metadata?.providerCode);
     if (!provider) {
       // Every provider was switched off after this order was placed. It never reached one, so the money goes back at
       // once instead of waiting for the expiry sweep (I1). Safe if another instance claims it meanwhile.
       this.monitor.warn(`Order ${orderId} not sent: no recharge provider is switched on`);
-      await this.failUnclaimed(
-        orderId,
-        'Recharges are unavailable right now — no recharge was attempted, money returned',
-      );
+      await this.failUnclaimed(orderId, 'This service is unavailable right now — nothing was paid, money returned');
       return;
     }
 
@@ -264,6 +262,7 @@ export class ServiceOrderProcessor {
     }
 
     if (!moved) return; // already finalized earlier: no second stats update
+    if (target === ServiceOrderStatus.SUCCESS) this.eventEmitter.emit(SERVICE_ORDER_SUCCEEDED_EVENT, { orderId });
 
     if (order.providerId) {
       if (target === ServiceOrderStatus.SUCCESS) await this.providerStats.recordSuccess(order.providerId);

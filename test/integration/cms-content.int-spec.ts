@@ -23,6 +23,7 @@ const service = (slug: string, overrides: Record<string, unknown> = {}) => ({
   slug,
   type: 'recharge',
   category: 'recharge',
+  screen: 'mobile_recharge',
   route: `/services/${slug}`,
   ...overrides,
 });
@@ -224,6 +225,25 @@ describe('CMS content, roles and audit', () => {
       expect(
         (await audit()).map((r: { action: string }) => r.action).filter((a: string) => a.startsWith('app_service')),
       ).toEqual(['app_service.create', 'app_service.bulk_create', 'app_service.update']);
+    });
+
+    it('an edit changes only the fields that were sent', async () => {
+      const editor = await loginAsRole(CMSRole.EDITOR);
+      const send = (method: 'POST' | 'PATCH', url: string, payload: object) =>
+        app.inject({ method, url, headers: cmsAuth(editor), payload });
+      const settings = { displayOrder: 7, priority: 3, isPopular: true };
+      const created = await send('POST', '/cms/app-services', service('gas', settings));
+      const path = `/cms/app-services/${created.json().id}`;
+
+      expect((await send('PATCH', path, { isActive: false })).json()).toMatchObject({
+        ...settings,
+        isActive: false,
+      });
+      expect((await send('PATCH', path, { name: 'Piped gas' })).json()).toMatchObject({
+        ...settings,
+        name: 'Piped gas',
+        isActive: false, // still hidden
+      });
     });
 
     it('a duplicate slug is refused and nothing is written', async () => {

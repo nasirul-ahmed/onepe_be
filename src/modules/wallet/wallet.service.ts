@@ -299,7 +299,7 @@ export class WalletService {
       await this.moveFunds(m, wallet, { balance: 0, held: -holdAmount });
       await this.closeHold(m, transaction, {
         status: TransactionStatus.FAILED,
-        description: failureReason,
+        // The description keeps saying what the payment was for: users read it in their history.
         metadata: { ...transaction.metadata, failureReason, releasedAt: new Date().toISOString() },
       });
 

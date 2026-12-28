@@ -10,6 +10,10 @@ export enum ServiceType {
   ELECTRICITY = 'ELECTRICITY',
   BROADBAND = 'BROADBAND',
   CREDIT_CARD_BILL = 'CREDIT_CARD_BILL',
+  INSURANCE = 'INSURANCE',
+  EDUCATION = 'EDUCATION',
+  /** Any other biller category added in the CMS. */
+  BILL_PAYMENT = 'BILL_PAYMENT',
 }
 
 export enum ServiceOrderStatus {
@@ -43,6 +47,8 @@ export const ORDER_TRANSITIONS: Record<ServiceOrderStatus, ServiceOrderStatus[]>
   unique: true,
   where: '"clientRequestId" IS NOT NULL',
 })
+// One bill quote pays for one order.
+@Index('UQ_service_orders_bill_quote', ['billQuoteId'], { unique: true, where: '"billQuoteId" IS NOT NULL' })
 export class ServiceOrder {
   @PrimaryColumn()
   id: string; // SO_{uuid} — caller generates
@@ -57,6 +63,10 @@ export class ServiceOrder {
   /** The app's Idempotency-Key for this recharge attempt. Null on orders from before M11.2. */
   @Column({ type: 'uuid', nullable: true })
   clientRequestId: string | null;
+
+  /** Bill payments only: the bill the user agreed to pay. */
+  @Column({ type: 'uuid', nullable: true })
+  billQuoteId: string | null;
 
   @Column()
   transactionId: string; // wallet Transaction.reference

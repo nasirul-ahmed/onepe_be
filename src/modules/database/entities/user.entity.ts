@@ -91,6 +91,11 @@ export class User {
   @OneToMany(() => UserDevice, (device) => device.user, { cascade: true })
   devices: UserDevice[];
 
+  /** The user's own code for inviting friends; made the first time they open the invite screen. */
+  @Index('UQ_users_invite_code', { unique: true, where: '"inviteCode" IS NOT NULL' })
+  @Column({ type: 'varchar', length: 12, nullable: true })
+  inviteCode: string | null;
+
   @Column({ default: 0 })
   tokenVersion: number;
 

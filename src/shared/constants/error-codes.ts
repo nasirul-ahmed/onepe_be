@@ -135,6 +135,24 @@ export const ErrorCodes = {
 
   // App Services Errors
   DUPLICATE_SLUG: 16000,
+  /** Switched off in the CMS. */
+  APP_SERVICE_OFF: 16001,
+
+  // Bill payments
+  BILLER_UNAVAILABLE: 18000,
+  BILL_INPUT_INVALID: 18001,
+  BILL_NOT_FOUND: 18002,
+  /** The biller didn't answer; trying again may work. */
+  BILL_FETCH_FAILED: 18003,
+  /** Too old, or already used for a payment: fetch the bill again. */
+  BILL_QUOTE_EXPIRED: 18004,
+  BILL_IN_PROGRESS: 18005,
+  BILL_ALREADY_PAID: 18006,
+
+  // Invites and rewards
+  INVITE_CODE_INVALID: 19000,
+  INVITE_NOT_ALLOWED: 19001,
+  REWARD_NOT_FOUND: 19002,
 
   // CMS (Phase B)
   CMS_INVALID_CREDENTIALS: 17000,
@@ -154,6 +172,7 @@ export const ErrorCodes = {
   CMS_CUSTOMER_ACTION_RULE: 17014,
   CMS_MONEY_ACTION_RULE: 17015,
   CMS_BANK_CHECK_RULE: 17016,
+  CMS_REWARD_RULE: 17017,
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

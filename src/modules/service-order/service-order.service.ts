@@ -13,6 +13,10 @@ export interface ServiceOrderStatusDto {
   status: ServiceOrderStatus;
   serviceType: ServiceType;
   targetIdentifier: string;
+  /** Bills only: who was paid, and the service to open for "pay again". */
+  billerName?: string;
+  customerName?: string;
+  serviceSlug?: string;
   amount: number;
   providerReferenceId?: string;
   failureReason?: string;
@@ -70,6 +74,9 @@ export class ServiceOrderService {
       status: order.status,
       serviceType: order.serviceType,
       targetIdentifier: order.targetIdentifier,
+      billerName: order.metadata?.billerName,
+      customerName: order.metadata?.customerName,
+      serviceSlug: order.metadata?.serviceSlug,
       amount: Number(order.amount),
       providerReferenceId: order.providerReferenceId,
       failureReason: order.failureReason,

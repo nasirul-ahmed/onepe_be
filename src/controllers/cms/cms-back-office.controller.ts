@@ -22,6 +22,7 @@ import {
   CmsLedgerQueryDto,
   CmsSearchQueryDto,
   CmsTransactionsQueryDto,
+  pageRequest,
 } from '../../dtos/cms/cms-back-office.dto';
 
 /** Unknown query fields are refused: a mistyped filter must not silently return everything. */
@@ -55,7 +56,9 @@ export class CmsCustomersController {
 
   @Get()
   list(@Query(strict) query: CmsCustomersQueryDto) {
-    return this.customers.list({ status: query.status, phone: query.phone }, query.limit, query.cursor);
+    const filters = { status: query.status, phone: query.phone };
+    const page = pageRequest(query);
+    return page ? this.customers.listPage(filters, page) : this.customers.list(filters, query.limit, query.cursor);
   }
 
   @Get(':id')
@@ -123,7 +126,11 @@ export class CmsTransactionsController {
 
   @Get()
   list(@Query(strict) query: CmsTransactionsQueryDto) {
-    return this.records.transactions(transactionFilters(query), query.limit, query.cursor);
+    const filters = transactionFilters(query);
+    const page = pageRequest(query);
+    return page
+      ? this.records.transactionsPage(filters, page)
+      : this.records.transactions(filters, query.limit, query.cursor);
   }
 
   /** Up to EXPORT_ROW_CAP rows matching the filters, newest first. Audited with the filters and row count. */
@@ -168,7 +175,9 @@ export class CmsLedgerController {
 
   @Get()
   list(@Query(strict) query: CmsLedgerQueryDto) {
-    return this.records.ledger(ledgerFilters(query), query.limit, query.cursor);
+    const filters = ledgerFilters(query);
+    const page = pageRequest(query);
+    return page ? this.records.ledgerPage(filters, page) : this.records.ledger(filters, query.limit, query.cursor);
   }
 
   @Get('export')

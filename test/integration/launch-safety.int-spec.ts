@@ -234,7 +234,12 @@ describe('Launch safety', () => {
       await askForCode();
       const wrong = lastCode() === '111111' ? '222222' : '111111';
       const replies = await Promise.all(Array.from({ length: 9 }, () => signIn(wrong)));
-      expect(replies.filter((r) => r.statusCode === 400 && /Invalid OTP/.test(r.body)).length).toBeLessThanOrEqual(5);
+      expect(replies.every((r) => r.statusCode >= 400)).toBe(true);
+      // The stored count, not the replies: a guess that comes after the code is used up also reads "Invalid OTP".
+      const [{ attempts, used }] = await dataSourceOf(app).query(
+        `SELECT attempts, used FROM otps ORDER BY "createdAt" DESC LIMIT 1`,
+      );
+      expect({ attempts, used }).toEqual({ attempts: 5, used: true });
       expect((await signIn(lastCode())).statusCode).toBeGreaterThanOrEqual(400);
     });
 
