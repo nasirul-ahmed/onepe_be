@@ -47,6 +47,8 @@ export interface Dashboard {
   series: SeriesPoint[];
   splits: { days: number; gateways: Split[]; operators: Split[] };
   pending: PendingNow;
+  /** Reward money given to users. */
+  rewards: { todayPaise: number; yesterdayPaise: number; sevenDaysPaise: number };
   /** BO4: no amounts (every role sees the dashboard); the figures are on the bank check page. */
   bankCheck: {
     daysNotChecked: number;
@@ -67,6 +69,8 @@ export interface DailyReport {
   owed: { balancePaise: number; heldPaise: number; capturedAt: string } | null;
   capturedAt: string | null;
   rebuiltAt: string | null;
+  /** Reward money given to users that day. */
+  rewardsPaidPaise: number;
   /** BO4: a bank-checked day's snapshot is locked (no rebuild). */
   bankChecked: boolean;
 }
@@ -110,9 +114,10 @@ export class DashboardService {
     const today = istToday();
     if (day > today) throw badFilter('That day has not happened yet.');
 
+    const rewardsPaidPaise = await this.metrics.rewardsPaid(day, day);
     if (day < today) {
       const snapshot = await this.snapshots.read(day);
-      if (snapshot) return reportFromSnapshot(snapshot, await this.bankChecks.isChecked(day));
+      if (snapshot) return reportFromSnapshot(snapshot, rewardsPaidPaise, await this.bankChecks.isChecked(day));
     }
 
     const [figures, splits, owed] = await Promise.all([
@@ -133,6 +138,7 @@ export class DashboardService {
       },
       capturedAt: null,
       rebuiltAt: null,
+      rewardsPaidPaise,
       bankChecked: false,
     };
   }
@@ -142,14 +148,18 @@ export class DashboardService {
     const yesterday = addDays(today, -1);
     const from = addDays(today, -(SERIES_DAYS - 1));
 
-    const [days, splits, owed, pending, snapshots, checks] = await Promise.all([
-      this.metrics.figuresByDay(from, today),
-      this.metrics.splits(from, today),
-      this.metrics.owedNow(),
-      this.metrics.pendingNow(),
-      this.snapshots.readRange(from, yesterday),
-      this.bankChecks.history(),
-    ]);
+    const [days, splits, owed, pending, snapshots, checks, todayPaise, yesterdayPaise, sevenDaysPaise] =
+      await Promise.all([
+        this.metrics.figuresByDay(from, today),
+        this.metrics.splits(from, today),
+        this.metrics.owedNow(),
+        this.metrics.pendingNow(),
+        this.snapshots.readRange(from, yesterday),
+        this.bankChecks.history(),
+        this.metrics.rewardsPaid(today, today),
+        this.metrics.rewardsPaid(yesterday, yesterday),
+        this.metrics.rewardsPaid(addDays(today, -7), yesterday),
+      ]);
     const bankCheck = bankCheckSummary(checks, addDays(today, -7));
 
     const owedByDay = new Map(snapshots.map((s) => [s.date, s.owedToUsersPaise]));
@@ -174,13 +184,14 @@ export class DashboardService {
       series,
       splits: { days: SERIES_DAYS, ...splits },
       pending,
+      rewards: { todayPaise, yesterdayPaise, sevenDaysPaise },
       bankCheck,
       warnings: warningsFor(todayFigures, lastSeven, pending, owedByDay.has(yesterday), bankCheck),
     };
   }
 }
 
-export function reportFromSnapshot(snapshot: Snapshot, bankChecked = false): DailyReport {
+export function reportFromSnapshot(snapshot: Snapshot, rewardsPaidPaise: number, bankChecked = false): DailyReport {
   return {
     date: snapshot.date,
     source: 'snapshot',
@@ -197,6 +208,7 @@ export function reportFromSnapshot(snapshot: Snapshot, bankChecked = false): Dai
           },
     capturedAt: snapshot.capturedAt,
     rebuiltAt: snapshot.rebuiltAt,
+    rewardsPaidPaise,
     bankChecked,
   };
 }

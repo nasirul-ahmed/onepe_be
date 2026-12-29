@@ -1,5 +1,6 @@
 import type { CmsActor } from '@modules/cms/cms-audit.service';
 import { cmsError } from '@modules/cms/cms-errors';
+import { ONCE_A_DAY_ALERTS, ONCE_A_DAY_WHERE } from '@modules/database/entities/cms-owner-alert.entity';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { DataSource, EntityManager } from 'typeorm';
@@ -53,18 +54,15 @@ export class OwnerAlertsService {
   }
 
   /**
-   * A system reminder raised at most once per (kind, day): kinds covered by the partial unique index
-   * `UQ_cms_owner_alerts_once` (today: `bank_check.overdue`). Safe for every instance's scheduler to call at once.
-   * Returns true when this call wrote it.
+   * A system reminder raised at most once per kind and `entityId` (a day), by the partial unique index
+   * `UQ_cms_owner_alerts_once`. Safe for every instance's scheduler to call at once. Returns true when this call wrote
+   * it.
    */
-  async addOnce(alert: OwnerAlertInput): Promise<boolean> {
-    if (alert.kind !== 'bank_check.overdue') {
-      throw new Error(`addOnce has no unique index for "${alert.kind}"; extend UQ_cms_owner_alerts_once first`);
-    }
+  async addOnce(alert: OwnerAlertInput & { kind: (typeof ONCE_A_DAY_ALERTS)[number] }): Promise<boolean> {
     const rows = await this.dataSource.query(
       `INSERT INTO cms_owner_alerts (kind, severity, "entityType", "entityId", summary, "actorEmail")
        VALUES ($1, $2, $3, $4, $5, 'system')
-       ON CONFLICT (kind, "entityId") WHERE kind = 'bank_check.overdue' DO NOTHING
+       ON CONFLICT (kind, "entityId") WHERE ${ONCE_A_DAY_WHERE} DO NOTHING
        RETURNING id`,
       [alert.kind, alert.severity ?? 'info', alert.entityType, alert.entityId, alert.summary.slice(0, 500)],
     );

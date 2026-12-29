@@ -1,7 +1,11 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 
 /** Kinds staff can ask for today. Wallet credit/debit waits for owner decision D3 (BO3.6). */
-export const MONEY_ACTION_KINDS = ['recharge_force_success', 'recharge_force_failed'] as const;
+export const RECHARGE_ACTION_KINDS = ['recharge_force_success', 'recharge_force_failed'] as const;
+export const REWARD_ACCOUNT_ACTION_KINDS = ['reward_account_fund', 'reward_account_withdraw'] as const;
+export const MONEY_ACTION_KINDS = [...RECHARGE_ACTION_KINDS, ...REWARD_ACCOUNT_ACTION_KINDS] as const;
+export type RechargeActionKind = (typeof RECHARGE_ACTION_KINDS)[number];
+export type RewardAccountActionKind = (typeof REWARD_ACCOUNT_ACTION_KINDS)[number];
 export type MoneyActionKind = (typeof MONEY_ACTION_KINDS)[number];
 
 export type MoneyActionStatus = 'pending_approval' | 'executed' | 'rejected' | 'cancelled' | 'expired' | 'failed';
@@ -31,7 +35,7 @@ export class CmsMoneyAction {
   @Column({ type: 'varchar', length: 32 })
   kind: MoneyActionKind;
 
-  /** `service_order` today. */
+  /** `service_order`, or `reward_account` (always the target id `main`: there is one). */
   @Column({ type: 'varchar', length: 32 })
   targetType: string;
 
@@ -49,7 +53,7 @@ export class CmsMoneyAction {
   @Column({ type: 'varchar', length: 64, nullable: true })
   ticketRef: string | null;
 
-  /** Kind-specific input, e.g. `{ providerReferenceId }` for a forced success. */
+  /** Kind-specific input: `{ providerReferenceId }` for a forced success, `{ bankReference }` for the rewards account. */
   @Column({ type: 'jsonb', default: () => `'{}'` })
   payload: Record<string, unknown>;
 

@@ -60,7 +60,8 @@ Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy t
 | Gateway and recharge provider settings (Phase C) | Working | Edited in the CMS; secrets stay in env. [docs/phase-c-payment-config.md](../docs/phase-c-payment-config.md) |
 | Admin CMS (Phase B) | Working | Email + password + mandatory TOTP, roles, insert-only audit log, `onepe_admin` app. [docs/phase-b-cms.md](../docs/phase-b-cms.md) |
 | Notifications (push, in-app, email, SMS channels) | Partly in use | Push is queued for login alerts, new-device logins, wallet credited, payment failed or refunded. Nothing notifies about recharge results |
-| Invites and scratch cards | Working | ₹5 per new user for the inviter; a card for the first recharge and first top-up; cash or brand coupons, managed in the CMS. [docs/m15-services-rewards.md](../docs/m15-services-rewards.md) |
+| Invites and scratch cards | Working | ₹5 for the inviter after a friend's first payment; a card for the first recharge and first top-up; expiry, yearly limit and one reward per phone. [docs/m16-rewards-account.md](../docs/m16-rewards-account.md) |
+| Company rewards account | Working | Pays every reward. **Starts at ₹0: no rewards are given until an admin adds money and a second one approves.** [docs/m16-rewards-account.md](../docs/m16-rewards-account.md) |
 | Bill payments (DTH, FASTag, electricity, water, gas, credit card, insurance, education) | Working on the demo provider | Billers, 15-minute bill quotes and payment from the wallet. No real provider yet. [docs/m15-services-rewards.md](../docs/m15-services-rewards.md) |
 | Top-up reconciliation | Working | A job asks the gateway about top-ups with no result |
 | Refunds, double-entry ledger | Not started | |
@@ -91,7 +92,8 @@ src/shared/                  enums, errors, guards, decorators, pipes, validator
 | `payments` | Gateway adapters (Cashfree, Razorpay), top-up orders, webhook handling |
 | `services/mobile-recharge` | Recharge initiation and operator detection |
 | `services/bills` | Biller list, bill quotes, bill payment |
-| `rewards` | Invites, scratch cards, campaigns and prizes |
+| `rewards` | Invites, scratch cards, campaigns and prizes, staff refusals, reports and the nightly proof |
+| `reward-account` | The company money that pays for rewards. The only code that may credit reward money |
 | `service-order` | Order lifecycle, async processing, scheduler, provider stats |
 | `provider` | Recharge provider adapters and selection (demo provider only, dev/test) |
 | `mobile-plans` | Plan catalogue and the daily sync from the plans API |
@@ -153,8 +155,8 @@ A global guard (`AuthContextGuard`) reads the access token, checks its session i
 
 | Route | Purpose |
 |---|---|
-| `GET /rewards`, `POST /rewards/:id/scratch` | Scratch cards; the prize is sent only by the scratch call |
-| `GET /invites/me`, `POST /invites/claim` | Own code and friends; use a friend's code |
+| `GET /rewards`, `POST /rewards/:id/scratch` | Scratch cards and the rules; a coupon's code is sent only after scratching. 409 with code 19003 for an expired card |
+| `GET /invites/me`, `POST /invites/claim` | Own code, friends and where each reward stands; use a friend's code |
 
 **Catalogue and content** (`/banners`, `/app-services`, `/search`, public reads)
 
@@ -181,6 +183,12 @@ Writes to these moved to the CMS in Phase B.
 | `GET /cms/rewards` | Any | Campaigns, budgets, prizes and what was given |
 | `PATCH /cms/rewards/campaigns/:trigger`, `POST …/:trigger/prizes`, `PATCH /cms/rewards/prizes/:id` | super_admin | Reward settings and prizes |
 | `POST /cms/rewards/prizes/:id/codes` | super_admin, admin | Add coupon codes |
+| `GET /cms/reward-account`, `GET /cms/reward-account/entries?page=` | Any | The rewards account's balance, and every movement |
+| `POST /cms/rewards/invites/:id/refuse`, `POST /cms/rewards/cards/:id/refuse` | super_admin, admin | Refuse a reward that isn't paid yet, with a reason. Audited, owner alerted |
+| `GET /cms/customers/:id/rewards` | Any | A customer's rewards, and this year's total against the limit |
+| `GET /cms/reports/rewards?from=&to=&trigger=` | Any | Paid, expired, cost per new customer and top receivers |
+| `GET /cms/reports/rewards/export` | super_admin, admin | The same rewards as CSV. Audited |
+| `PATCH /cms/reward-account` | super_admin | The low balance warning and the yearly limit per customer. Adding or taking out money goes through `/cms/money-actions` |
 | `GET /cms/search-items` | Any | All search items |
 | `POST /cms/search-items`, `PATCH`, `DELETE /cms/search-items/:id` | super_admin, admin, editor | Create, edit, delete |
 | `GET /cms/provider-stats` | Any | Recharge provider success rates |
@@ -197,11 +205,11 @@ Writes to these moved to the CMS in Phase B.
 | `GET /cms/reports/daily?date=` | Any | One IST day: frozen snapshot, or live for today |
 | `POST /cms/reports/daily/:date/rebuild` | super_admin | Recompute a past day's figures (keeps "owed to users"); audited |
 | `GET /cms/money-actions`, `GET /cms/money-actions/:id` | Any | Manual money-action requests (filter by status, mine, recharge) |
-| `POST /cms/money-actions`, `POST /cms/money-actions/:id/approve\|reject\|cancel` | super_admin, admin | Ask to force a recharge SUCCESS/FAILED; a different admin approves (runs it) or rejects; the maker withdraws. Audited, owner alerted |
+| `POST /cms/money-actions`, `POST /cms/money-actions/:id/approve\|reject\|cancel` | super_admin, admin | Ask to force a recharge SUCCESS/FAILED, or to add money to or take it out of the rewards account; a different admin approves (runs it) or rejects; the maker withdraws. Audited, owner alerted |
 | `GET /cms/recharges/pending`, `POST /cms/recharges/:id/check-status` | Any; check: super_admin, admin | Open recharges oldest first; ask the provider now (settles only on a definite answer) |
 | `GET /cms/topups/flagged`, `POST /cms/topups/:id/review` | Any; review: super_admin, admin | Flagged top-ups; mark reviewed with a note (no money moves) |
 | `GET /cms/plan-price-alerts?state=`, `/count`; `POST /:id/review`, `/:id/plan-visibility`, `/:id/refresh-plans` | Any; acting: super_admin, admin | Recharges refused because the plan's price had changed; stop or restart selling the plan, refresh its operator's plans |
-| `GET /cms/bank-checks/day?date=`, `GET /cms/bank-checks/history` | super_admin, admin | A day's owed figure, gateway-money estimate and recorded check; the last 30 days |
+| `GET /cms/bank-checks/day?date=`, `GET /cms/bank-checks/history` | super_admin, admin | A day's owed figure, rewards account, gateway-money estimate and recorded check; the last 30 days |
 | `POST /cms/bank-checks`, `PATCH /cms/bank-checks/:date` | super_admin, admin; correcting: super_admin | Record a day's bank closing balance (once per day); correct it with a reason. Audited; shortfalls alert the owner |
 | `GET /cms/alerts`, `GET /cms/alerts/count`, `POST /cms/alerts/:id/seen`, `POST /cms/alerts/seen-all` | super_admin | Owner alerts |
 | `GET /cms/recharge-providers`, `PATCH /cms/recharge-providers/:code` | Any; editing super_admin, admin | Providers with priority and stats; on/off, name, priority |
@@ -249,7 +257,7 @@ Notifications go through a BullMQ queue (up to 3 attempts, exponential backoff).
 - **Orders:** `service_orders` (`needsReviewAt` = needs a person), `billers`, `bill_quotes`, `operator_circles`, `mobile_plans`, `plan_price_alerts`
 - **Content:** `app_banners`, `app_services`, `search_items`
 - **Notifications:** `notifications`
-- **Rewards:** `reward_campaigns`, `reward_prizes`, `reward_coupon_codes`, `scratch_cards`, `referrals`
+- **Rewards:** `reward_campaigns`, `reward_prizes`, `reward_coupon_codes`, `scratch_cards`, `referrals`, `reward_devices`
 
 Money rules that matter when touching this code:
 - Wallet, ledger, transactions and top-ups store integer **paise**. `service_orders.amount` and `mobile_plans` store decimal **rupees**. Convert explicitly.

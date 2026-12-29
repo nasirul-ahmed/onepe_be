@@ -4,10 +4,11 @@ import { cmsError } from '@modules/cms/cms-errors';
 import { RewardCampaign, RewardTrigger } from '@modules/database/entities/reward-campaign.entity';
 import { RewardCouponCode } from '@modules/database/entities/reward-coupon-code.entity';
 import { RewardPrize } from '@modules/database/entities/reward-prize.entity';
+import { UNOPENED_CARD } from '@modules/database/entities/scratch-card.entity';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ErrorCodes } from '@shared/constants/error-codes';
 import { formatPaise } from '@shared/helpers/money';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, Not } from 'typeorm';
 import type { CampaignPatchDto, PrizeDto, PrizePatchDto } from '../../dtos/cms/cms-rewards.dto';
 import { lockCampaign } from './reward-campaign.lock';
 
@@ -38,10 +39,12 @@ export class RewardsAdminService {
       this.dataSource.getRepository(RewardPrize).find({ order: { createdAt: 'ASC', id: 'ASC' } }),
       this.dataSource.query(
         `SELECT trigger, count(*)::int AS given, count("scratchedAt")::int AS opened,
+                count(*) FILTER (WHERE ${UNOPENED_CARD})::int AS waiting,
                 COALESCE(sum("amountPaise") FILTER (WHERE "scratchedAt" IS NOT NULL), 0)::bigint AS paid
            FROM scratch_cards GROUP BY trigger
           UNION ALL
-         SELECT 'INVITE', count(*)::int, count(*) FILTER (WHERE "rewardPaise" > 0)::int, COALESCE(sum("rewardPaise"), 0)::bigint
+         SELECT 'INVITE', count(*)::int, count(*) FILTER (WHERE status = 'paid')::int,
+                count(*) FILTER (WHERE status IN ('waiting', 'earned'))::int, COALESCE(sum("rewardPaise"), 0)::bigint
            FROM referrals`,
       ),
       this.dataSource.query(
@@ -61,6 +64,8 @@ export class RewardsAdminService {
           given: own?.given ?? 0,
           /** Cards scratched, or invites that were paid. */
           opened: own?.opened ?? 0,
+          /** Cards still to scratch, or invites waiting for a payment or for money. */
+          waiting: own?.waiting ?? 0,
           paidPaise: Number(own?.paid ?? 0),
           prizes: prizes
             .filter((p) => p.trigger === campaign.trigger)
@@ -83,7 +88,7 @@ export class RewardsAdminService {
         actor,
         trigger,
         `${NAMES[trigger]} rewards: ${after.isActive ? 'on' : 'off'}, budget ${formatPaise(after.budgetPaise)}` +
-          (trigger === RewardTrigger.INVITE ? `, ${formatPaise(after.amountPaise)} per new user` : ''),
+          (trigger === RewardTrigger.INVITE ? `, ${formatPaise(after.amountPaise)} per friend` : ''),
       );
       return { result: after, entityId: trigger, before, after };
     });
@@ -95,6 +100,7 @@ export class RewardsAdminService {
       if (!(await lockCampaign(m, trigger))) throw notFound();
       const prize = m.create(RewardPrize, { ...dto, trigger, validUntil: dto.validUntil ?? null });
       this.check(prize);
+      if (prize.isActive !== false) await this.switchOffOthers(m, trigger);
       const saved = await m.save(prize);
       await this.tellOwner(m, actor, saved.id, `New ${NAMES[trigger]} prize: ${saved.title}`);
       return { result: saved, entityId: saved.id, after: saved };
@@ -110,6 +116,7 @@ export class RewardsAdminService {
       const before = await m.findOneByOrFail(RewardPrize, { id });
       const after = m.create(RewardPrize, { ...before, ...patch });
       this.check(after);
+      if (after.isActive) await this.switchOffOthers(m, after.trigger, id);
       await m.save(after);
       await this.tellOwner(m, actor, id, `Prize changed: ${after.title} (${after.isActive ? 'on' : 'off'})`);
       return { result: after, entityId: id, before, after };
@@ -134,6 +141,11 @@ export class RewardsAdminService {
       const result = { added: (inserted.raw as unknown[]).length, skipped: codes.length - inserted.raw.length };
       return { result, entityId: id, after: result };
     });
+  }
+
+  /** Only one prize can be on, so switching one on replaces the other. The caller holds the campaign's lock. */
+  private async switchOffOthers(m: EntityManager, trigger: RewardTrigger, keepId?: string): Promise<void> {
+    await m.update(RewardPrize, { trigger, isActive: true, ...(keepId && { id: Not(keepId) }) }, { isActive: false });
   }
 
   private check(prize: RewardPrize): void {

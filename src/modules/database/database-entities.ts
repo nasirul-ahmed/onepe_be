@@ -18,8 +18,11 @@ import { PaymentWebhookEvent } from './entities/payment-webhook-event.entity';
 import { PlanPriceAlert } from './entities/plan-price-alert.entity';
 import { RechargeProviderEntity } from './entities/recharge-provider.entity';
 import { Referral } from './entities/referral.entity';
+import { RewardAccountEntry } from './entities/reward-account-entry.entity';
+import { RewardAccount } from './entities/reward-account.entity';
 import { RewardCampaign } from './entities/reward-campaign.entity';
 import { RewardCouponCode } from './entities/reward-coupon-code.entity';
+import { RewardDevice } from './entities/reward-device.entity';
 import { RewardPrize } from './entities/reward-prize.entity';
 import { ScratchCard } from './entities/scratch-card.entity';
 import { SearchItem } from './entities/search-item.entity';
@@ -73,4 +76,7 @@ export const DATABASE_ENTITIES = [
   RewardPrize,
   ScratchCard,
   RewardCouponCode,
+  RewardAccount,
+  RewardAccountEntry,
+  RewardDevice,
 ];

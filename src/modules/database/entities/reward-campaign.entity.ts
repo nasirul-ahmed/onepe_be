@@ -1,7 +1,7 @@
 import { Check, Column, CreateDateColumn, Entity, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 
 export enum RewardTrigger {
-  /** Someone new joined with the user's code: money straight to the wallet. */
+  /** A friend joined with the user's code and made a first payment: money straight to the wallet. */
   INVITE = 'INVITE',
   /** First successful recharge: a scratch card. */
   FIRST_RECHARGE = 'FIRST_RECHARGE',
@@ -23,15 +23,15 @@ export class RewardCampaign {
   @Column({ type: 'boolean', default: false })
   isActive: boolean;
 
-  /** INVITE only: what the inviter gets per new user. */
+  /** INVITE only: what the inviter gets per friend. */
   @Column({ type: 'int', default: 0 })
   amountPaise: number;
 
-  /** Scratch cards only: the smallest recharge or top-up that counts. */
+  /** The smallest payment that counts. */
   @Column({ type: 'int', default: 0 })
   minAmountPaise: number;
 
-  /** INVITE only: paid invites per inviter per calendar month in India. */
+  /** INVITE only: paid invites per inviter, by the India month of the friend's payment. */
   @Column({ type: 'int', default: 0 })
   monthlyLimitPerUser: number;
 

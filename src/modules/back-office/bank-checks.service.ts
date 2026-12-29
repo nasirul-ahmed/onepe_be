@@ -32,6 +32,7 @@ export interface BankCheckView {
   date: string;
   bankClosingPaise: number;
   owedToUsersPaise: number;
+  rewardAccountPaise: number;
   unsettledEstimatePaise: number;
   gapPaise: number;
   tolerancePaise: number;
@@ -62,7 +63,9 @@ export interface BankCheckDay {
   topupsByGateway: Snapshot['gateways'];
   topupSuccessPaise: number | null;
   rechargeSuccessPaise: number | null;
-  /** Invite and scratch card money given that day. It raises what users are owed, but no customer paid it in. */
+  /** The rewards account when owed was counted; null on days from before the account. */
+  rewardAccountPaise: number | null;
+  /** Invite and scratch card money given that day: it left the rewards account and is now owed to users. */
   rewardsPaidPaise: number;
   unsettled: { totalPaise: number; byGateway: UnsettledGateway[] };
   tolerancePaise: number;
@@ -81,8 +84,8 @@ export interface BankCheckHistory {
 }
 
 const SELECT_CHECK = `
-  SELECT date::text AS date, "bankClosingPaise", "owedToUsersPaise", "unsettledEstimatePaise", "gapPaise",
-         "tolerancePaise", status, note, explanation, "enteredByEmail",
+  SELECT date::text AS date, "bankClosingPaise", "owedToUsersPaise", "rewardAccountPaise", "unsettledEstimatePaise",
+         "gapPaise", "tolerancePaise", status, note, explanation, "enteredByEmail",
          to_char("checkedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "checkedAt",
          to_char("correctedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "correctedAt",
          "correctedByEmail"
@@ -93,8 +96,8 @@ const rule = (message: string, status = HttpStatus.CONFLICT) =>
 
 /**
  * Back office BO4 (docs/plan-cms-back-office-lean.md, D7): the daily bank check. Staff type the company account's
- * closing balance for a finished IST day; it is compared with that day's snapshot "owed to users" plus the gateway
- * money probably not paid in yet. A shortfall beyond the tolerance is a mismatch: it needs an explanation and alerts
+ * closing balance for a finished IST day; it is compared with that day's snapshot, "owed to users" plus the
+ * rewards account, after adding the gateway money probably not paid in yet. A shortfall beyond the tolerance is a mismatch: it needs an explanation and alerts
  * the owner. A surplus is normal (the company's own money: commission, fees, capital) and is just shown.
  *
  * Moves no money. Lock order: the snapshot row (FOR SHARE here; FOR UPDATE in a rebuild) then the check row, so a
@@ -115,7 +118,7 @@ export class BankChecksService {
     const [snapshot, check, rewardsPaidPaise] = await Promise.all([
       this.snapshots.read(day),
       this.read(day),
-      this.rewardsPaid(day),
+      this.metrics.rewardsPaid(day, day),
     ]);
     const unsettled = await this.unsettled(day, owedCutoff(day, snapshot), this.dataSource);
     const why = whyNotCheckable(snapshot, day);
@@ -134,20 +137,12 @@ export class BankChecksService {
       topupsByGateway: snapshot?.gateways ?? [],
       topupSuccessPaise: snapshot?.figures.topups.successPaise ?? null,
       rechargeSuccessPaise: snapshot?.figures.recharges.successPaise ?? null,
+      rewardAccountPaise: snapshot?.rewardAccountPaise ?? null,
       rewardsPaidPaise,
       unsettled,
       tolerancePaise: BANK_CHECK_TOLERANCE_PAISE,
       check,
     };
-  }
-
-  private async rewardsPaid(day: string): Promise<number> {
-    const [{ paise }] = await this.dataSource.query(
-      `SELECT COALESCE(sum(amount), 0)::bigint AS paise FROM transactions
-        WHERE provider = 'REWARD' AND "createdAt" >= $1::timestamp AND "createdAt" < $2::timestamp`,
-      [istDayStartUtc(day), istDayEndUtc(day)],
-    );
-    return toNumber(paise);
   }
 
   async history(now = Date.now()): Promise<BankCheckHistory> {
@@ -198,20 +193,25 @@ export class BankChecksService {
       }
 
       const unsettled = await this.unsettled(input.date, owedCutoff(input.date, snapshot), m);
-      const figures = compare(input.bankClosingPaise, snapshot!.owedToUsersPaise!, unsettled.totalPaise);
+      const figures = compare(input.bankClosingPaise, {
+        owedToUsersPaise: snapshot!.owedToUsersPaise!,
+        rewardAccountPaise: snapshot!.rewardAccountPaise ?? 0,
+        unsettledEstimatePaise: unsettled.totalPaise,
+      });
       requireExplanation(figures.status, input.explanation);
 
       const inserted = await m.query(
-        `INSERT INTO daily_bank_checks (date, "bankClosingPaise", "owedToUsersPaise", "unsettledEstimatePaise",
-                                        "gapPaise", "tolerancePaise", status, note, explanation, "enteredBy",
-                                        "enteredByEmail")
-         VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        `INSERT INTO daily_bank_checks (date, "bankClosingPaise", "owedToUsersPaise", "rewardAccountPaise",
+                                        "unsettledEstimatePaise", "gapPaise", "tolerancePaise", status, note,
+                                        explanation, "enteredBy", "enteredByEmail")
+         VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          ON CONFLICT (date) DO NOTHING
          RETURNING date`,
         [
           input.date,
           input.bankClosingPaise,
           snapshot!.owedToUsersPaise,
+          snapshot!.rewardAccountPaise ?? 0,
           unsettled.totalPaise,
           figures.gapPaise,
           BANK_CHECK_TOLERANCE_PAISE,
@@ -232,7 +232,7 @@ export class BankChecksService {
           severity: 'error',
           entityType: 'bank_check',
           entityId: view.date,
-          summary: `Bank check ${view.date}: the account is short by ${formatPaise(-view.gapPaise)} against what users are owed. ${actor.email} explained: ${view.explanation}`,
+          summary: `Bank check ${view.date}: the account is short by ${formatPaise(-view.gapPaise)} against what users are owed and the rewards account. ${actor.email} explained: ${view.explanation}`,
         });
       }
       return { result: view, entityId: view.date, after: view };
@@ -250,7 +250,7 @@ export class BankChecksService {
       const [locked] = await m.query(`SELECT date FROM daily_bank_checks WHERE date = $1::date FOR UPDATE`, [day]);
       if (!locked) throw cmsError(ErrorCodes.CMS_ENTITY_NOT_FOUND, HttpStatus.NOT_FOUND, 'No bank check for this day');
       const before = (await this.read(day, m))!;
-      const figures = compare(input.bankClosingPaise, before.owedToUsersPaise, before.unsettledEstimatePaise);
+      const figures = compare(input.bankClosingPaise, before);
       requireExplanation(figures.status, input.explanation);
 
       await m.query(
@@ -384,8 +384,10 @@ function whyNotCheckable(snapshot: Snapshot | null, day: string): string | null 
   return null;
 }
 
-function compare(bankPaise: number, owedPaise: number, unsettledPaise: number) {
-  const gapPaise = bankPaise + unsettledPaise - owedPaise;
+type MustHold = Pick<BankCheckView, 'owedToUsersPaise' | 'rewardAccountPaise' | 'unsettledEstimatePaise'>;
+
+function compare(bankPaise: number, must: MustHold) {
+  const gapPaise = bankPaise + must.unsettledEstimatePaise - must.owedToUsersPaise - must.rewardAccountPaise;
   const status: BankCheckStatus = gapPaise < -BANK_CHECK_TOLERANCE_PAISE ? 'mismatch' : 'ok';
   return { gapPaise, status };
 }
@@ -393,7 +395,7 @@ function compare(bankPaise: number, owedPaise: number, unsettledPaise: number) {
 function requireExplanation(status: BankCheckStatus, explanation?: string): void {
   if (status === 'mismatch' && (explanation?.trim().length ?? 0) < MIN_EXPLANATION) {
     throw rule(
-      `The account doesn't cover what users are owed. Explain why (at least ${MIN_EXPLANATION} characters).`,
+      `The account doesn't cover what users are owed and the rewards account. Explain why (at least ${MIN_EXPLANATION} characters).`,
       HttpStatus.UNPROCESSABLE_ENTITY,
     );
   }
@@ -404,6 +406,7 @@ function toView(row: Record<string, any>): BankCheckView {
     ...row,
     bankClosingPaise: toNumber(row.bankClosingPaise),
     owedToUsersPaise: toNumber(row.owedToUsersPaise),
+    rewardAccountPaise: toNumber(row.rewardAccountPaise),
     unsettledEstimatePaise: toNumber(row.unsettledEstimatePaise),
     gapPaise: toNumber(row.gapPaise),
     tolerancePaise: toNumber(row.tolerancePaise),

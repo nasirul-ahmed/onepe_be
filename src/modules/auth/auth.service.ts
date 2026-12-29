@@ -21,7 +21,7 @@ import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { Queue } from 'bullmq';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
-import { ClientInfo } from './client-info';
+import { ClientInfo, deviceIdOf } from './client-info';
 import { parseRefreshToken } from './refresh-token';
 import { OTPService } from './services/otp.service';
 
@@ -104,7 +104,7 @@ export class AuthService {
     }
 
     const { fingerprint, ...meta } = asyncLocalStorage.getStore()?.get(ASYNC_STORAGE);
-    const deviceId = client.deviceId ?? fingerprint ?? null;
+    const deviceId = deviceIdOf(client, fingerprint);
 
     const existingSessions = await this.sessionService.listActive(user.id);
     const isNewDevice = existingSessions.length > 0 && !existingSessions.some((s) => s.deviceId === deviceId);
@@ -213,7 +213,7 @@ export class AuthService {
         id: legacy.sessionId,
         userId: legacy.userId,
         platform: client.platform,
-        deviceId: client.deviceId ?? legacy.deviceInfo?.fingerprint ?? null,
+        deviceId: deviceIdOf(client, legacy.deviceInfo?.fingerprint),
         deviceName: client.deviceName,
         appVersion: client.appVersion,
       });

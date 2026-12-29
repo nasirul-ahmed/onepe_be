@@ -41,6 +41,7 @@ export async function truncateAllTables(app: INestApplication): Promise<void> {
       if ((error as { code?: string }).code !== '40P01' || attempt === 3) throw error;
     }
   }
+  await ds.query(`INSERT INTO reward_account DEFAULT VALUES`); // its one row, as the migration makes it
   // Phase C settings live in memory and are re-seeded from env/adapters when their table is empty, as on first boot.
   await app.get(PaymentGatewaySettingsService).refresh();
   await app.get(RechargeProviderSettingsService).refresh();

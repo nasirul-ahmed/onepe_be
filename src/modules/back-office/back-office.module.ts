@@ -1,5 +1,6 @@
 import { CmsModule } from '@modules/cms/cms.module';
 import { PlansModule } from '@modules/mobile-plans/plans.module';
+import { RewardAccountModule } from '@modules/reward-account/reward-account.module';
 import { ServiceOrderModule } from '@modules/service-order/service-order.module';
 import { SessionModule } from '@modules/session/session.module';
 import { Module } from '@nestjs/common';
@@ -22,7 +23,7 @@ import { WorkQueuesService } from './work-queues.service';
  * cms-reports.controller.ts, cms-money-actions.controller.ts and cms-bank-checks.controller.ts.
  */
 @Module({
-  imports: [SessionModule, CmsModule, ServiceOrderModule, PlansModule],
+  imports: [SessionModule, CmsModule, ServiceOrderModule, PlansModule, RewardAccountModule],
   providers: [
     CustomersService,
     MoneyRecordsService,
@@ -39,6 +40,7 @@ import { WorkQueuesService } from './work-queues.service';
   exports: [
     CustomersService,
     MoneyRecordsService,
+    MetricsService,
     DailySnapshotService,
     DashboardService,
     OwnerAlertsService,

@@ -14,9 +14,13 @@ import { RewardCampaign, RewardTrigger } from './reward-campaign.entity';
 /** cash: money to the wallet. brand: a voucher, coupon or offer from a brand. */
 export type PrizeKind = 'cash' | 'brand';
 
-/** What a scratch card can contain. Chosen by chance: a prize with weight 3 comes three times as often as weight 1. */
+/**
+ * What a scratch card contains. Only one prize per reward type can be on, so everyone gets the same: prizes by chance
+ * may count as a lottery (docs/plan-company-rewards-account.md).
+ */
 @Entity('reward_prizes')
 @Index('IDX_reward_prizes_trigger', ['trigger'])
+@Index('UQ_reward_prizes_one_active', ['trigger'], { unique: true, where: '"isActive"' })
 @Check(
   'CHK_reward_prizes_values',
   `"weight" > 0 AND "issuedCount" >= 0 AND ("maxCards" IS NULL OR "issuedCount" <= "maxCards") AND (("kind" = 'cash' AND "amountPaise" > 0) OR ("kind" = 'brand' AND "amountPaise" = 0))`,
@@ -62,6 +66,7 @@ export class RewardPrize {
   @Column({ type: 'boolean', default: false })
   usesUniqueCodes: boolean;
 
+  /** Not used while only one prize can be on. Kept for prizes by chance, if a lawyer allows them. */
   @Column({ type: 'int', default: 1 })
   weight: number;
 

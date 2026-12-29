@@ -4,6 +4,8 @@ import {
   MONEY_ACTION_KINDS,
   MoneyActionKind,
   MoneyActionStatus,
+  RECHARGE_ACTION_KINDS,
+  REWARD_ACCOUNT_ACTION_KINDS,
 } from '@modules/database/entities/cms-money-action.entity';
 import { LedgerEntryType } from '@modules/database/entities/wallet-ledger.entity';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -25,10 +27,11 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
-const IST_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const IST_DATE_MESSAGE = 'must be a date like 2026-12-25 (India time)';
+export const IST_DATE = /^\d{4}-\d{2}-\d{2}$/;
+export const IST_DATE_MESSAGE = 'must be a date like 2026-12-25 (India time)';
 
 /** Keyset pages: `limit` rows after `cursor` (the previous page's `nextCursor`). */
 class CursorPageDto {
@@ -48,7 +51,7 @@ class CursorPageDto {
 }
 
 /** Long lists can also be opened by page number. `page` wins over `cursor`. */
-class NumberedPageDto extends CursorPageDto {
+export class NumberedPageDto extends CursorPageDto {
   @ApiPropertyOptional({ description: 'Page number from 1; the answer then has the total instead of nextCursor' })
   @IsOptional()
   @Type(() => Number)
@@ -190,16 +193,34 @@ export class CmsDayDto {
 
 // ── BO3: money actions, work queues, owner alerts ──
 
+/** ₹1 crore in one movement: a larger amount is more likely a typing mistake. */
+const MAX_REWARD_ACCOUNT_PAISE = 1_000_000_000;
+const isAbout = (kinds: readonly string[]) => (dto: CmsMoneyActionRequestDto) => kinds.includes(dto.kind);
+
 export class CmsMoneyActionRequestDto {
   @ApiProperty({ enum: MONEY_ACTION_KINDS })
   @IsIn(MONEY_ACTION_KINDS)
   kind: MoneyActionKind;
 
-  @ApiProperty({ example: 'SO_6f1c…', description: 'The recharge (service order) id' })
+  @ApiPropertyOptional({ example: 'SO_6f1c…', description: 'Recharges only: the service order id' })
+  @ValidateIf(isAbout(RECHARGE_ACTION_KINDS))
   @IsString()
   @IsNotEmpty()
   @MaxLength(128)
-  targetId: string;
+  targetId?: string;
+
+  @ApiPropertyOptional({ description: 'Rewards account only: the amount in paise' })
+  @ValidateIf(isAbout(REWARD_ACCOUNT_ACTION_KINDS))
+  @IsInt()
+  @Min(1)
+  @Max(MAX_REWARD_ACCOUNT_PAISE)
+  amountPaise?: number;
+
+  @ApiPropertyOptional({ example: 'UTR 4123…', description: 'Rewards account only: required when adding money' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  bankReference?: string;
 
   @ApiProperty({ example: 'Provider portal shows FAILED for ref DEMO-123 (screenshot in ticket 456)' })
   @IsString()
@@ -255,7 +276,7 @@ export class CmsMoneyActionsQueryDto extends CursorPageDto {
   @IsBoolean()
   mine?: boolean;
 
-  @ApiPropertyOptional({ description: 'Requests on one recharge' })
+  @ApiPropertyOptional({ description: 'Requests on one recharge, or `main` for the rewards account' })
   @IsOptional()
   @IsString()
   @MaxLength(128)

@@ -14,17 +14,45 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  Matches,
   Max,
   MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
+import { IST_DATE, IST_DATE_MESSAGE } from './cms-back-office.dto';
 
 /** ₹1 crore: far above any real budget, and safe for the integer column. */
 const MAX_BUDGET_PAISE = 1_000_000_000;
 /** ₹1,000. A higher single prize is more likely a typing mistake (rupees and paise mixed up). */
 const MAX_PRIZE_PAISE = 100_000;
 const HTTPS = { protocols: ['https'], require_protocol: true };
+
+export class RewardAccountPatchDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_BUDGET_PAISE)
+  lowBalancePaise?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_BUDGET_PAISE)
+  yearlyLimitPaise?: number;
+}
+
+export class RewardReportDto {
+  @Matches(IST_DATE, { message: `from ${IST_DATE_MESSAGE}` })
+  from: string;
+
+  @Matches(IST_DATE, { message: `to ${IST_DATE_MESSAGE}` })
+  to: string;
+
+  @IsOptional()
+  @IsEnum(RewardTrigger)
+  trigger?: RewardTrigger;
+}
 
 export class RewardTriggerParam {
   @IsEnum(RewardTrigger)
@@ -104,12 +132,6 @@ export class PrizeDto {
   @IsOptional()
   @IsBoolean()
   usesUniqueCodes?: boolean;
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(1000)
-  weight?: number;
 
   @IsOptional()
   @IsInt()

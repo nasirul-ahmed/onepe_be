@@ -1,5 +1,6 @@
 import { DailySnapshotService } from '@modules/back-office/daily-snapshot.service';
 import { DashboardService, reportFromSnapshot } from '@modules/back-office/dashboard.service';
+import { MetricsService } from '@modules/back-office/metrics.service';
 import { CmsActor, CmsAuditService } from '@modules/cms/cms-audit.service';
 import { CmsAuthGuard } from '@modules/cms/cms-auth.guard';
 import { CmsRoles, CurrentCmsActor } from '@modules/cms/cms.decorators';
@@ -31,6 +32,7 @@ export class CmsReportsController {
   constructor(
     private readonly dashboard: DashboardService,
     private readonly snapshots: DailySnapshotService,
+    private readonly metrics: MetricsService,
     private readonly audit: CmsAuditService,
   ) {}
 
@@ -50,7 +52,7 @@ export class CmsReportsController {
     return this.audit.audited(actor, 'report.rebuild', 'daily_report', async (m) => {
       const { before, after } = await this.snapshots.rebuild(params.date, actor.id ?? 'unknown', m);
       return {
-        result: reportFromSnapshot(after),
+        result: reportFromSnapshot(after, await this.metrics.rewardsPaid(params.date, params.date)),
         entityId: params.date,
         before: before && { figures: before.figures, gateways: before.gateways, operators: before.operators },
         after: { figures: after.figures, gateways: after.gateways, operators: after.operators },

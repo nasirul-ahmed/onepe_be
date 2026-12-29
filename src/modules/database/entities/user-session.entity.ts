@@ -26,6 +26,7 @@ export enum SessionRevokeReason {
  */
 @Entity('user_sessions')
 @Index('IDX_user_sessions_user_active', ['userId'], { where: '"revokedAt" IS NULL' }) // matches 1798100000000
+@Index('IDX_user_sessions_user', ['userId']) // rewards: every phone a user has ever signed in on
 export class UserSession {
   /**
    * A uuid for new sessions. Not a uuid column: legacy Redis sessions (21-char nanoid ids) keep their id when

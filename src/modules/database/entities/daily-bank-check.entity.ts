@@ -25,11 +25,15 @@ export class DailyBankCheck {
   @Column({ type: 'bigint' })
   owedToUsersPaise: string;
 
+  /** The rewards account's balance then: company money that must be in the bank too. 0 before the account existed. */
+  @Column({ type: 'bigint', default: 0 })
+  rewardAccountPaise: string;
+
   /** Successful top-ups the gateways had probably not paid into the bank yet (per-gateway settlement days). */
   @Column({ type: 'bigint' })
   unsettledEstimatePaise: string;
 
-  /** bank + unsettled − owed. Negative: the account doesn't cover what users are owed. */
+  /** bank + unsettled − owed − rewards account. Negative: the bank doesn't cover them. */
   @Column({ type: 'bigint' })
   gapPaise: string;
 

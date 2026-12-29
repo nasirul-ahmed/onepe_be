@@ -1,3 +1,5 @@
+import type { FastifyReply } from 'fastify';
+
 /**
  * Minimal RFC 4180 CSV for CMS exports. Text cells that a spreadsheet would run as a formula (starting with
  * = + - @, tab or carriage return) get a leading apostrophe; numbers are written as numbers.
@@ -22,4 +24,13 @@ export function paiseToRupeesText(paise: number): string {
   const sign = paise < 0 ? '-' : '';
   const abs = Math.abs(Math.trunc(paise));
   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+export function csvHeaders(reply: FastifyReply, name: string, truncated: boolean) {
+  const stamp = new Date().toISOString().slice(0, 10);
+  reply.header('Content-Type', 'text/csv; charset=utf-8');
+  reply.header('Content-Disposition', `attachment; filename="onepe-${name}-${stamp}.csv"`);
+  // The admin app warns when the export hit the row cap.
+  reply.header('X-Export-Truncated', String(truncated));
+  reply.header('Cache-Control', 'no-store');
 }

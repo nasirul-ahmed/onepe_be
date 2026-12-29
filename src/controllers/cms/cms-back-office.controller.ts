@@ -1,4 +1,4 @@
-import { paiseToRupeesText, toCsv } from '@modules/back-office/csv';
+import { csvHeaders, paiseToRupeesText, toCsv } from '@modules/back-office/csv';
 import { CustomersService } from '@modules/back-office/customers.service';
 import {
   EXPORT_ROW_CAP,
@@ -217,15 +217,6 @@ function transactionFilters(q: CmsTransactionsQueryDto) {
 
 function ledgerFilters(q: CmsLedgerQueryDto) {
   return { from: q.from, to: q.to, userId: q.userId, walletId: q.walletId, type: q.type, reference: q.reference };
-}
-
-function csvHeaders(reply: FastifyReply, name: string, truncated: boolean) {
-  const stamp = new Date().toISOString().slice(0, 10);
-  reply.header('Content-Type', 'text/csv; charset=utf-8');
-  reply.header('Content-Disposition', `attachment; filename="onepe-${name}-${stamp}.csv"`);
-  // The admin app warns when the export hit the row cap.
-  reply.header('X-Export-Truncated', String(truncated));
-  reply.header('Cache-Control', 'no-store');
 }
 
 const TRANSACTION_COLUMNS: { header: string; value: (row: TransactionRow) => unknown }[] = [

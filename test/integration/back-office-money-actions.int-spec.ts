@@ -220,13 +220,16 @@ describe('Back office BO3: money actions, queues, owner alerts', () => {
       post(`/cms/money-actions/${action.id}/approve`, adminB),
       post(`/cms/money-actions/${action.id}/approve`, owner),
     ]);
-    for (const res of results) {
-      expect(res.statusCode).toBe(200);
+    // The slower one sees the recorded failure, or, if it came after that, that the request is closed.
+    const answered = results.filter((res) => res.statusCode === 200);
+    expect(answered.length).toBeGreaterThan(0);
+    for (const res of answered) {
       expect(res.json()).toMatchObject({
         status: 'failed',
         result: { error: expect.stringMatching(/already SUCCESS/) },
       });
     }
+    for (const res of results) expect([200, 409]).toContain(res.statusCode);
     await expectDebitedOnce(userId);
     expect((await alertKinds()).filter((k) => k === 'money_action.failed')).toHaveLength(1);
     expect(await sql(`SELECT 1 FROM cms_audit_log WHERE action = 'money_action.failed'`)).toHaveLength(1);

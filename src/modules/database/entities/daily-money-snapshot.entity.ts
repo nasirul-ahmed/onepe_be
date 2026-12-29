@@ -31,6 +31,10 @@ export class DailyMoneySnapshot {
   @Column({ type: 'bigint', nullable: true })
   heldPaise: string | null;
 
+  /** The rewards account's balance (paise) at `owedCapturedAt`; null before the account existed. */
+  @Column({ type: 'bigint', nullable: true })
+  rewardAccountPaise: string | null;
+
   @Column({ type: 'timestamptz', nullable: true })
   owedCapturedAt: Date | null;
 

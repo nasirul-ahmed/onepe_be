@@ -14,6 +14,8 @@ export interface Snapshot {
   operators: SnapshotSplit[];
   owedToUsersPaise: number | null;
   heldPaise: number | null;
+  /** The rewards account at the same moment; null before the account existed. */
+  rewardAccountPaise: number | null;
   owedCapturedAt: string | null;
   capturedAt: string;
   capturedBy: string;
@@ -21,7 +23,7 @@ export interface Snapshot {
 }
 
 const SELECT_SNAPSHOT = `
-  SELECT date::text AS date, "owedToUsersPaise", "heldPaise",
+  SELECT date::text AS date, "owedToUsersPaise", "heldPaise", "rewardAccountPaise",
          to_char("owedCapturedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "owedCapturedAt",
          "topupCount", "topupSuccessCount", "topupFailedCount", "topupRefundedCount", "topupPendingCount",
          "topupSuccessPaise", "rechargeCount", "rechargeSuccessCount", "rechargeFailedCount", "rechargePendingCount",
@@ -53,10 +55,10 @@ const FLOW_COLUMNS = [
 /** Parameters in the order `compute` returns them. */
 const INSERT_SQL = `
   INSERT INTO daily_money_snapshots
-         (date, "owedToUsersPaise", "heldPaise", "owedCapturedAt", ${FLOW_COLUMNS.map((c) => `"${c}"`).join(', ')},
+         (date, "owedToUsersPaise", "heldPaise", "rewardAccountPaise", "owedCapturedAt", ${FLOW_COLUMNS.map((c) => `"${c}"`).join(', ')},
           "capturedBy")
-  VALUES ($1::date, $2, $3, CASE WHEN $4::boolean THEN now() END, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-          $16, $17, $18, $19::jsonb, $20::jsonb, $21)`;
+  VALUES ($1::date, $2, $3, $4, CASE WHEN $5::boolean THEN now() END, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+          $16, $17, $18, $19, $20::jsonb, $21::jsonb, $22)`;
 
 /**
  * Back office BO2.2 (docs/plan-cms-back-office-lean.md, D6): freezes each IST day's figures once it is over.
@@ -139,12 +141,13 @@ export class DailySnapshotService {
   private async compute(day: string, capturedBy: string): Promise<unknown[]> {
     const [figures, splits] = await Promise.all([this.metrics.figuresForDay(day), this.metrics.splits(day, day)]);
     const captureOwed = day === addDays(istToday(), -1);
-    const owed = captureOwed ? await this.metrics.owedNow() : null;
+    const owed = captureOwed ? await this.metrics.bankMustHold(day) : null;
     const { topups: t, recharges: r } = figures;
     return [
       day,
       owed?.balancePaise ?? null,
       owed?.heldPaise ?? null,
+      owed?.rewardAccountPaise ?? null,
       captureOwed,
       t.count,
       t.success,
@@ -197,6 +200,7 @@ function toSnapshot(row: Record<string, any>): Snapshot {
     operators: row.byOperator ?? [],
     owedToUsersPaise: row.owedToUsersPaise === null ? null : toNumber(row.owedToUsersPaise),
     heldPaise: row.heldPaise === null ? null : toNumber(row.heldPaise),
+    rewardAccountPaise: row.rewardAccountPaise === null ? null : toNumber(row.rewardAccountPaise),
     owedCapturedAt: row.owedCapturedAt,
     capturedAt: row.capturedAt,
     capturedBy: row.capturedBy,

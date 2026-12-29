@@ -13,6 +13,9 @@ import { RewardTrigger } from './reward-campaign.entity';
 import { PrizeKind, RewardPrize } from './reward-prize.entity';
 import { User } from './user.entity';
 
+/** Its cash is still set aside in the rewards account, also when it expired but isn't closed yet. */
+export const UNOPENED_CARD = `"scratchedAt" IS NULL AND "closedAt" IS NULL`;
+
 /**
  * A user's scratch card. The prize is chosen and copied when the card is given, so later CMS edits never change what
  * someone has won. Cash reaches the wallet when the card is scratched.
@@ -20,10 +23,12 @@ import { User } from './user.entity';
 @Entity('scratch_cards')
 @Unique('UQ_scratch_cards_user_trigger', ['userId', 'trigger'])
 @Index('IDX_scratch_cards_user_created', ['userId', 'createdAt'])
+@Index('IDX_scratch_cards_unopened', ['expiresAt'], { where: UNOPENED_CARD })
 @Check(
   'CHK_scratch_cards_amount',
   `("kind" = 'cash' AND "amountPaise" > 0) OR ("kind" = 'brand' AND "amountPaise" = 0)`,
 )
+@Check('CHK_scratch_cards_closed', `"scratchedAt" IS NULL OR "closedAt" IS NULL`)
 export class ScratchCard {
   @PrimaryGeneratedColumn('uuid', { primaryKeyConstraintName: 'PK_scratch_cards' })
   id: string;
@@ -79,6 +84,21 @@ export class ScratchCard {
 
   @Column({ type: 'timestamptz', nullable: true })
   scratchedAt: Date | null;
+
+  /** It can be scratched before this moment. */
+  @Column({ type: 'timestamptz' })
+  expiresAt: Date;
+
+  /** Ended without being scratched. Its money went back to the rewards account and the budget. */
+  @Column({ type: 'timestamptz', nullable: true })
+  closedAt: Date | null;
+
+  @Column({ type: 'varchar', length: 8, nullable: true })
+  closedReason: 'expired' | 'refused' | null;
+
+  /** Why staff refused it. */
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  note: string | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

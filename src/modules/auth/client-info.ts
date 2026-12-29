@@ -26,6 +26,13 @@ const first = (value: string | string[] | undefined): string | null => {
 };
 
 /**
+ * A browser is known by its fingerprint, which strangers can share. A phone app must send its own id: rewards trust a
+ * phone's id to belong to one phone.
+ */
+export const deviceIdOf = ({ native, deviceId }: ClientInfo, fingerprint?: string): string | null =>
+  deviceId ?? (native ? null : (fingerprint ?? null));
+
+/**
  * Native is declared by an explicit header, never guessed from the User-Agent. Claiming native only changes where the
  * refresh token is delivered (body instead of an httpOnly cookie) for the caller's own session.
  */

@@ -5,6 +5,7 @@ import { RewardPrize } from '@modules/database/entities/reward-prize.entity';
 import { ScratchCard } from '@modules/database/entities/scratch-card.entity';
 import { ServiceOrder, ServiceOrderStatus, ServiceType } from '@modules/database/entities/service-order.entity';
 import { User } from '@modules/database/entities/user.entity';
+import { InvitesService } from '@modules/rewards/invites.service';
 import { RewardsScheduler } from '@modules/rewards/rewards.scheduler';
 import { ScratchCardsService } from '@modules/rewards/scratch-cards.service';
 import { WalletService } from '@modules/wallet/wallet.service';
@@ -19,6 +20,7 @@ import { seedCampaign, seedPrize } from './support/catalogue';
 import { cmsAuth, cmsLogin, createCmsUser } from './support/cms';
 import { clearRedisState, dataSourceOf, ledgerFor, readWallet, transactionsFor, truncateAllTables } from './support/db';
 import { initiateRecharge, seedBalance, seededPlan, waitForOrder } from './support/recharge';
+import { payAsFriend, referralOf } from './support/rewards';
 
 describe('Invites and scratch cards', () => {
   let app: NestFastifyApplication;
@@ -44,21 +46,40 @@ describe('Invites and scratch cards', () => {
   const campaign = (trigger: RewardTrigger) =>
     dataSourceOf(app).getRepository(RewardCampaign).findOneByOrFail({ trigger });
 
+  async function recharge(user: LoggedInUser, mobileNumber = '9876543211') {
+    const plan = await seededPlan(app, 239);
+    const { orderId } = (await initiateRecharge(app, user.accessToken, { mobileNumber, plan })).json();
+    return waitForOrder(app, orderId, (o) =>
+      [ServiceOrderStatus.SUCCESS, ServiceOrderStatus.FAILED].includes(o.status),
+    );
+  }
+
   describe('Invites', () => {
     beforeEach(() => seedCampaign(app, RewardTrigger.INVITE));
 
-    it('pays the inviter ₹5 when a new user enters the code, and shows it', async () => {
+    it('pays the inviter ₹5 after the friend’s first recharge, not before, and shows it', async () => {
       const [inviter, friend] = [await loginAs(app), await loginAs(app)];
       const code = await codeOf(inviter);
       expect(await codeOf(inviter)).toBe(code);
 
       expect((await claim(friend, ` ${code.toLowerCase()} `)).statusCode).toBe(200);
+      expect(await balanceOf(inviter)).toBe(0);
+      expect((await get('/invites/me', inviter)).json()).toMatchObject({
+        friendsJoined: 1,
+        earnedPaise: 0,
+        minPaymentPaise: 10_000,
+        payWindowDays: 28,
+        friends: [{ status: 'waiting', rewardPaise: 500 }],
+      });
 
+      await seedBalance(app, friend.userId, 1_000_000);
+      await recharge(friend);
+      for (let i = 0; i < 50 && !(await balanceOf(inviter)); i++) await new Promise((done) => setTimeout(done, 50));
       expect(await balanceOf(inviter)).toBe(500);
-      expect(await balanceOf(friend)).toBe(0);
       const mine = (await get('/invites/me', inviter)).json();
       expect(mine).toMatchObject({ friendsJoined: 1, earnedPaise: 500, rewardPaise: 500 });
       expect(mine.link).toContain(`/invite?code=${code}`);
+      expect(mine.friends[0]).toMatchObject({ status: 'paid', rewardPaise: 500 });
       expect(mine.friends[0].name).toBe(`••••••${friend.phone.slice(-4)}`);
       expect(JSON.stringify(mine)).not.toContain(friend.phone);
 
@@ -68,11 +89,17 @@ describe('Invites and scratch cards', () => {
       expect((await transactionsFor(app, inviter.userId))[0]).toMatchObject({ provider: 'REWARD', amount: 500 });
     });
 
-    it('the same claim eight times at once pays once', async () => {
+    it('the same claim and the same payment eight times at once pay once', async () => {
       const [inviter, friend] = [await loginAs(app), await loginAs(app)];
       const code = await codeOf(inviter);
       const replies = await Promise.all(Array.from({ length: 8 }, () => claim(friend, code)));
       expect(replies.map((r) => r.statusCode)).toEqual(Array(8).fill(200));
+      const invites = app.get(InvitesService);
+      await Promise.all([
+        ...Array.from({ length: 4 }, () => payAsFriend(app, friend.userId)),
+        ...Array.from({ length: 4 }, () => invites.sweep()),
+      ]);
+      await invites.sweep();
       expect(await balanceOf(inviter)).toBe(500);
       expect((await campaign(RewardTrigger.INVITE)).spentPaise).toBe(500);
     });
@@ -82,6 +109,7 @@ describe('Invites and scratch cards', () => {
       const codes = [await codeOf(a), await codeOf(b)];
       const replies = await Promise.all(codes.map((code) => claim(friend, code)));
       expect(replies.map((r) => r.statusCode).sort()).toEqual([200, 422]);
+      await payAsFriend(app, friend.userId);
       expect((await balanceOf(a)) + (await balanceOf(b))).toBe(500);
     });
 
@@ -127,9 +155,9 @@ describe('Invites and scratch cards', () => {
     });
 
     it.each([
-      ['the monthly limit', { monthlyLimitPerUser: 2 }],
-      ['the budget', { budgetPaise: 1_400 }],
-    ])('five friends at once never pass %s; everyone still joins', async (_, limit) => {
+      ['the monthly limit', { monthlyLimitPerUser: 2 }, 'not_paid'],
+      ['the budget', { budgetPaise: 1_400 }, 'earned'],
+    ])('five friends paying at once never pass %s; everyone still joins', async (_, limit, others) => {
       await dataSourceOf(app).getRepository(RewardCampaign).update({ trigger: RewardTrigger.INVITE }, limit);
       const inviter = await loginAs(app);
       const code = await codeOf(inviter);
@@ -138,17 +166,21 @@ describe('Invites and scratch cards', () => {
       const replies = await Promise.all(friends.map((f) => claim(f, code)));
 
       expect(replies.map((r) => r.statusCode)).toEqual(Array(5).fill(200));
+      await Promise.all(friends.map((f) => payAsFriend(app, f.userId)));
       expect(await balanceOf(inviter)).toBe(1_000);
-      expect(await dataSourceOf(app).getRepository(Referral).count()).toBe(5);
+      const referrals = await dataSourceOf(app).getRepository(Referral).find();
+      expect(referrals.map((r) => r.status).sort()).toEqual([...Array(3).fill(others), 'paid', 'paid']);
     });
 
-    it('if the credit fails, nothing is kept and the friend can try again', async () => {
+    it('if the credit fails, the invite stays earned and the sweep pays it', async () => {
       const [inviter, friend] = [await loginAs(app), await loginAs(app)];
       const code = await codeOf(inviter);
       jest.spyOn(app.get(WalletService), 'creditWallet').mockRejectedValueOnce(new Error('crash'));
-      expect((await claim(friend, code)).statusCode).toBe(500);
+      await claim(friend, code);
+      await payAsFriend(app, friend.userId);
       expect((await campaign(RewardTrigger.INVITE)).spentPaise).toBe(0);
-      expect((await claim(friend, code)).statusCode).toBe(200);
+      expect((await referralOf(app, friend)).status).toBe('earned');
+      expect(await app.get(InvitesService).sweep()).toBe(1);
       expect(await balanceOf(inviter)).toBe(500);
     });
   });
@@ -157,14 +189,6 @@ describe('Invites and scratch cards', () => {
     const cardsOf = async (user: LoggedInUser) => (await get('/rewards', user)).json();
     const scratch = (user: LoggedInUser, id: string) =>
       app.inject({ method: 'POST', url: `/rewards/${id}/scratch`, headers: authHeader(user.accessToken) });
-
-    async function recharge(user: LoggedInUser, mobileNumber = '9876543211') {
-      const plan = await seededPlan(app, 239);
-      const { orderId } = (await initiateRecharge(app, user.accessToken, { mobileNumber, plan })).json();
-      return waitForOrder(app, orderId, (o) =>
-        [ServiceOrderStatus.SUCCESS, ServiceOrderStatus.FAILED].includes(o.status),
-      );
-    }
 
     async function richUser() {
       const user = await loginAs(app);
@@ -181,14 +205,16 @@ describe('Invites and scratch cards', () => {
       throw new Error('no scratch card arrived');
     }
 
-    it('the first recharge gives one card; its prize is secret until scratched, then paid once', async () => {
+    it('the first recharge gives one card; it shows its amount and last day, and is paid once when scratched', async () => {
       await seedCampaign(app, RewardTrigger.FIRST_RECHARGE);
       await seedPrize(app, RewardTrigger.FIRST_RECHARGE);
       const user = await richUser();
       await recharge(user);
       const card = await waitForCard(user);
 
-      expect(Object.keys(card).sort()).toEqual(['createdAt', 'id', 'scratchedAt', 'trigger']);
+      expect(card).toMatchObject({ status: 'ready', kind: 'cash', amountPaise: 700, scratchedAt: null });
+      const days = (Date.parse(card.expiresAt) - Date.parse(card.createdAt)) / 86_400_000;
+      expect(days).toBeCloseTo(45, 2);
       const before = await balanceOf(user);
 
       const replies = await Promise.all(Array.from({ length: 6 }, () => scratch(user, card.id)));
@@ -314,6 +340,7 @@ describe('Invites and scratch cards', () => {
       const opened = [];
       for (const user of users) {
         const [card] = (await cardsOf(user)).items;
+        if (card) expect(card).not.toHaveProperty('couponCode'); // only after scratching
         if (card) opened.push((await scratch(user, card.id)).json());
         expect(await transactionsFor(app, user.userId)).toHaveLength(1); // the recharge only
       }
@@ -415,13 +442,16 @@ describe('Invites and scratch cards', () => {
       kind: 'cash',
       amountPaise: 1,
       title: 'x',
+      expiresAt: new Date(),
     };
     await ds.getRepository(ScratchCard).insert({ ...card } as never);
     await expect(ds.getRepository(ScratchCard).insert({ ...card } as never)).rejects.toThrow(
       'UQ_scratch_cards_user_trigger',
     );
     await expect(
-      ds.getRepository(Referral).insert({ inviterId: user.userId, inviteeId: user.userId, code: 'X' }),
+      ds
+        .getRepository(Referral)
+        .insert({ inviterId: user.userId, inviteeId: user.userId, code: 'X', expiresAt: new Date() }),
     ).rejects.toThrow('not_self');
   });
 });

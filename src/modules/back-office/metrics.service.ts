@@ -255,6 +255,18 @@ export class MetricsService {
     return { gateways: gateways.map(toSplit), operators: operators.map(toSplit) };
   }
 
+  /** Reward money given to users in `[from, to]`. Its entries never change, so past days need no snapshot. */
+  async rewardsPaid(from: string, to: string): Promise<number> {
+    const { start, end } = this.range(from, to);
+    const [{ paise }] = await this.dataSource.query(
+      `SELECT COALESCE(-sum("amountPaise"), 0) AS paise FROM reward_account_entries
+        WHERE kind IN ('scratch_card', 'invite')
+          AND "createdAt" >= ($1::timestamp AT TIME ZONE 'UTC') AND "createdAt" < ($2::timestamp AT TIME ZONE 'UTC')`,
+      [start, end],
+    );
+    return toNumber(paise);
+  }
+
   /** What OnePe owes its customers right now: the sum over every wallet. */
   async owedNow(): Promise<Owed> {
     const [row] = await this.dataSource.query(
@@ -264,6 +276,27 @@ export class MetricsService {
     const balancePaise = toNumber(row.balance);
     const heldPaise = toNumber(row.held);
     return { balancePaise, heldPaise, availablePaise: balancePaise - heldPaise };
+  }
+
+  /**
+   * What the bank had to hold when `day` ended, counted soon after: users' balances and the rewards account. One
+   * statement, so a reward paid at this moment is on one side or the other, never on both. Money staff added or took
+   * out since the day ended isn't in that day's closing balance, so it is left out here too.
+   */
+  async bankMustHold(day: string): Promise<{ balancePaise: number; heldPaise: number; rewardAccountPaise: number }> {
+    const [row] = await this.dataSource.query(
+      `SELECT COALESCE(sum(balance), 0)::bigint AS balance, COALESCE(sum("heldBalance"), 0)::bigint AS held,
+              (SELECT "balancePaise" FROM reward_account) -
+                (SELECT COALESCE(sum("amountPaise"), 0) FROM reward_account_entries
+                  WHERE kind IN ('funding', 'withdrawal') AND "createdAt" >= ($1::timestamp AT TIME ZONE 'UTC')) AS rewards
+         FROM wallets`,
+      [istDayEndUtc(day)],
+    );
+    return {
+      balancePaise: toNumber(row.balance),
+      heldPaise: toNumber(row.held),
+      rewardAccountPaise: toNumber(row.rewards),
+    };
   }
 
   /** Work waiting on someone right now, by age. Times are compared in the database, never in Node (I3). */

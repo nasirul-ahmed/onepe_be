@@ -1,5 +1,9 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 
+/** System reminders, raised at most once per kind and day: every server's hourly job may try. */
+export const ONCE_A_DAY_ALERTS = ['bank_check.overdue', 'reward_account.low', 'reward_account.mismatch'] as const;
+export const ONCE_A_DAY_WHERE = `kind IN ('bank_check.overdue', 'reward_account.low', 'reward_account.mismatch')`;
+
 /**
  * Back office BO3.1 (docs/plan-cms-back-office-lean.md, D4): what the owner must hear about: every manual money action
  * and its approval request, account actions, reviewed top-ups. Written in the same transaction as the action it
@@ -8,8 +12,7 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 
 @Entity('cms_owner_alerts')
 @Index('IDX_cms_owner_alerts_created', ['createdAt'])
 @Index('IDX_cms_owner_alerts_unseen', ['createdAt'], { where: '"seenAt" IS NULL' })
-// BO4: system reminders ("day not bank-checked") are raised by every instance's hourly job; this keeps one per day.
-@Index('UQ_cms_owner_alerts_once', ['kind', 'entityId'], { unique: true, where: "kind = 'bank_check.overdue'" })
+@Index('UQ_cms_owner_alerts_once', ['kind', 'entityId'], { unique: true, where: ONCE_A_DAY_WHERE })
 export class CmsOwnerAlert {
   @PrimaryGeneratedColumn('uuid')
   id: string;

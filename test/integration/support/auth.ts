@@ -18,7 +18,12 @@ export interface LoggedInUser {
 }
 
 /** Logs in through the real HTTP endpoints: request OTP, then verify it. */
-export async function loginAs(app: NestFastifyApplication, phone: string = uniquePhone()): Promise<LoggedInUser> {
+export async function loginAs(
+  app: NestFastifyApplication,
+  phone: string = uniquePhone(),
+  /** Signs in with the Android app on this phone; a browser otherwise. */
+  deviceId?: string,
+): Promise<LoggedInUser> {
   const requested = await app.inject({
     method: 'POST',
     url: '/auth/request-otp',
@@ -31,6 +36,7 @@ export async function loginAs(app: NestFastifyApplication, phone: string = uniqu
   const verified = await app.inject({
     method: 'POST',
     url: '/auth/verify-mobile-otp',
+    headers: deviceId ? { 'x-client-platform': 'android', 'x-device-id': deviceId } : {},
     payload: { phone, otp: DEV_OTP },
   });
   if (verified.statusCode !== 200) {
