@@ -5,7 +5,11 @@ import { MonitoringService } from '@monitoring';
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { ErrorCodes } from '@shared/constants/error-codes';
-import { SERVICE_ORDER_PROCESS_EVENT, SERVICE_ORDER_SUCCEEDED_EVENT } from '@shared/constants/events';
+import {
+  SERVICE_ORDER_PROCESS_EVENT,
+  SERVICE_ORDER_SETTLED_EVENT,
+  SERVICE_ORDER_SUCCEEDED_EVENT,
+} from '@shared/constants/events';
 import { DataSource, EntityManager } from 'typeorm';
 import { ProviderStatus } from '../provider/interfaces/provider.interface';
 import { ProviderFactory } from '../provider/provider.factory';
@@ -263,6 +267,7 @@ export class ServiceOrderProcessor {
 
     if (!moved) return; // already finalized earlier: no second stats update
     if (target === ServiceOrderStatus.SUCCESS) this.eventEmitter.emit(SERVICE_ORDER_SUCCEEDED_EVENT, { orderId });
+    this.eventEmitter.emit(SERVICE_ORDER_SETTLED_EVENT, { orderId });
 
     if (order.providerId) {
       if (target === ServiceOrderStatus.SUCCESS) await this.providerStats.recordSuccess(order.providerId);
@@ -302,6 +307,7 @@ export class ServiceOrderProcessor {
       return false;
     }
 
+    this.eventEmitter.emit(SERVICE_ORDER_SETTLED_EVENT, { orderId });
     this.monitor.warn(`${order.serviceType} Order ${orderId} was never processed; hold released, order FAILED`, {
       context: ServiceOrderProcessor.name,
       data: { orderId },

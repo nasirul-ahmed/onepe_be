@@ -11,7 +11,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { NOTIFICATION_QUEUE } from '@shared/constants';
 import { ErrorCodes } from '@shared/constants/error-codes';
-import { TOPUP_SUCCEEDED_EVENT } from '@shared/constants/events';
+import { TOPUP_SETTLED_EVENT, TOPUP_SUCCEEDED_EVENT, TopupSettledEvent } from '@shared/constants/events';
 import { NotificationJobType } from '@shared/enums/notification-queue.enum';
 import { NotificationCategory, NotificationChannel } from '@shared/enums/notification.enum';
 import { PaymentGateway, PaymentStatus } from '@shared/enums/payment.enum';
@@ -330,11 +330,15 @@ export class PaymentsService {
   async reconcileTopup(payment: WalletTopups, giveUp: boolean): Promise<boolean> {
     if (!payment.gatewayOrderId) {
       // No order id was ever stored, so none was handed to the app: nobody can have paid.
-      return this.closeUnpaid(payment, 'The payment was never started');
+      await this.closeUnpaid(payment, 'The payment was never started');
+      return true;
     }
     const state = await this.providerFactory.get(payment.gateway).fetchOrderState(payment.gatewayOrderId);
     if (state.refunded) {
-      await this.closeUnpaid(payment, 'The payment was refunded');
+      if (await this.closeUnpaid(payment, 'The payment was refunded')) {
+        // FAILED, not REFUNDED: the gateway may still be returning the money, but it certainly isn't in the wallet.
+        this.emitSettled(payment, PaymentStatus.FAILED);
+      }
       await this.flagForReview(payment, 'Paid and then refunded at the gateway; not credited', {
         gateway: payment.gateway,
         gatewayOrderId: payment.gatewayOrderId,
@@ -349,12 +353,17 @@ export class PaymentsService {
       return true;
     }
     if (giveUp && state.inProgress) throw new Error('A payment is still undecided at the gateway');
-    return state.closed || giveUp ? this.closeUnpaid(payment, 'No payment was made') : false;
+    if (!state.closed && !giveUp) return false;
+    await this.closeUnpaid(payment, 'No payment was made');
+    return true;
   }
 
-  /** PENDING → FAILED. A payment that still arrives later is credited all the same (SETTLE_FROM). */
+  /**
+   * PENDING → FAILED; true when this call moved it. A payment that still arrives later is credited all the same
+   * (SETTLE_FROM). It tells the user nothing by itself: most of these are checkouts they simply left.
+   */
   private async closeUnpaid(payment: WalletTopups, reason: string): Promise<boolean> {
-    await this.dataSource.transaction(async (em) => {
+    return this.dataSource.transaction(async (em) => {
       const closed = await em.update(
         WalletTopups,
         {
@@ -366,8 +375,8 @@ export class PaymentsService {
         { status: PaymentStatus.FAILED },
       );
       if (closed.affected) await this.recordFailedAttempt(em, payment, reason, payment.gateway);
+      return !!closed.affected;
     });
-    return true;
   }
 
   /** The reconcile job could not get an answer from the gateway in all its tries: a person has to look. */
@@ -623,7 +632,8 @@ export class PaymentsService {
 
     this.eventEmitter.emit(TOPUP_SUCCEEDED_EVENT, { topupId: payment.id });
     await this.notify(
-      payment.userId,
+      payment,
+      PaymentStatus.SUCCESS,
       'Wallet Credited',
       `${formatPaise(payment.amount)} has been added to your wallet.`,
     );
@@ -667,7 +677,7 @@ export class PaymentsService {
         {
           userId: payment.userId,
           amount: payment.amount,
-          description: `Wallet load via ${gateway}`,
+          description: 'Money added to wallet',
           reference: payment.id,
           idempotencyKey: `load:${payment.id}`,
           metadata: { gateway, provider: gateway },
@@ -689,7 +699,7 @@ export class PaymentsService {
       const changed = await this.moveTopup(em, payment.id, SETTLE_FROM[PaymentStatus.FAILED], PaymentStatus.FAILED, {
         gatewayPaymentId: result.gatewayPaymentId || null,
       });
-      if (changed) await this.recordFailedAttempt(em, payment, `Payment failed via ${gateway}`, gateway, eventId);
+      if (changed) await this.recordFailedAttempt(em, payment, 'Adding money failed', gateway, eventId);
       return changed;
     });
 
@@ -702,7 +712,8 @@ export class PaymentsService {
     }
 
     await this.notify(
-      payment.userId,
+      payment,
+      PaymentStatus.FAILED,
       'Payment Failed',
       `Your payment of ${formatPaise(payment.amount)} could not be processed.`,
     );
@@ -743,7 +754,7 @@ export class PaymentsService {
         gatewayPaymentId: result.gatewayPaymentId || null,
       });
       if (fromPending) {
-        await this.recordFailedAttempt(em, payment, `Payment refunded via ${gateway}`, gateway, eventId);
+        await this.recordFailedAttempt(em, payment, 'Payment refunded', gateway, eventId);
         return true;
       }
       // Already FAILED: its failed-attempt row exists, only the status changes.
@@ -762,7 +773,8 @@ export class PaymentsService {
     if (!moved) return;
 
     await this.notify(
-      payment.userId,
+      payment,
+      PaymentStatus.REFUNDED,
       'Payment Refunded',
       `${formatPaise(payment.amount)} has been refunded to your original payment method.`,
     );
@@ -856,9 +868,21 @@ export class PaymentsService {
     });
   }
 
-  private async notify(userId: string, title: string, content: string): Promise<void> {
+  /** Puts the result on the user's notifications page. Only after the commit. */
+  private emitSettled({ id }: WalletTopups, status: TopupSettledEvent['status']): void {
+    this.eventEmitter.emit(TOPUP_SETTLED_EVENT, { topupId: id, status } satisfies TopupSettledEvent);
+  }
+
+  /** Tells the user on the notifications page and by push. */
+  private async notify(
+    payment: WalletTopups,
+    status: TopupSettledEvent['status'],
+    title: string,
+    content: string,
+  ): Promise<void> {
+    this.emitSettled(payment, status);
     const payload: NotificationPayload = {
-      userId,
+      userId: payment.userId,
       channel: NotificationChannel.PUSH,
       category: NotificationCategory.WALLET,
       title,

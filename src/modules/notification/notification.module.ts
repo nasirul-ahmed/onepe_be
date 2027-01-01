@@ -1,6 +1,7 @@
 import { FirebaseConfigModule } from '@configuration/firebase';
 import { Notification } from '@modules/database/entities/notification.entity';
 import { UserDevice } from '@modules/database/entities/user-devices.entity';
+import { UserPreference } from '@modules/database/entities/user-preferences.entity';
 import { User } from '@modules/database/entities/user.entity';
 import { UsersModule } from '@modules/users/users.module';
 import { BullModule } from '@nestjs/bullmq';
@@ -13,11 +14,12 @@ import { SmsService } from './channels/sms.service';
 import { BulkNotificationHandler } from './handlers/bulk-notification.handler';
 import { NotificationHandlerFactory } from './handlers/notification-handler.factory';
 import { SingleNotificationHandler } from './handlers/single-notification.handler';
+import { InboxService } from './inbox.service';
+import { InboxListener } from './listeners/inbox.listener';
 import { NotificationListener } from './listeners/notification.listener';
 import { NotificationService } from './notification.service';
 import { NotificationQueueService } from './queues/notification-queue.service';
 import { NotificationQueueProcessor } from './queues/notification.queue';
-import { UserPreference } from '@modules/database/entities/user-preferences.entity';
 
 @Module({
   imports: [
@@ -32,12 +34,14 @@ import { UserPreference } from '@modules/database/entities/user-preferences.enti
     SmsService,
     NotificationService,
     NotificationListener,
+    InboxService,
+    InboxListener,
     NotificationQueueService,
     NotificationQueueProcessor,
     SingleNotificationHandler,
     BulkNotificationHandler,
     NotificationHandlerFactory,
   ],
-  exports: [NotificationService, NotificationQueueService],
+  exports: [InboxService, NotificationService, NotificationQueueService],
 })
 export class NotificationModule {}

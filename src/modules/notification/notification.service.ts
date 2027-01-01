@@ -5,11 +5,10 @@ import { MonitoringService } from '@monitoring';
 import { BadRequestException, Inject, Injectable, forwardRef } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import { PaginatedResponseDto } from '@shared/dtos/pagination.dto';
-import { NotificationCategory, NotificationChannel, NotificationStatus } from '@shared/enums/notification.enum';
+import { NotificationChannel, NotificationStatus } from '@shared/enums/notification.enum';
 import { NotificationPayload } from '@shared/interfaces/NotificationPayload';
 import { NotificationPreference } from '@shared/interfaces/NotificationPreference';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { EmailService } from './channels/email.service';
 import { PushService } from './channels/push.service';
 import { SmsService } from './channels/sms.service';
@@ -160,66 +159,6 @@ export class NotificationService {
       }
     }
     return { queued: false };
-  }
-
-  async getUserNotifications(
-    userId: string,
-    page: number = 1,
-    limit: number = 20,
-    channel?: NotificationChannel,
-    category?: NotificationCategory,
-  ): Promise<PaginatedResponseDto<Notification>> {
-    const skip = (page - 1) * limit;
-    const where: any = { userId };
-
-    if (channel) {
-      where.channel = channel;
-    }
-
-    if (category) {
-      where.category = category;
-    }
-
-    const [notifications, total] = await this.notificationRepository.findAndCount({
-      where,
-      order: { createdAt: 'DESC' },
-      skip,
-      take: limit,
-    });
-
-    return {
-      data: notifications,
-      meta: {
-        page,
-        limit,
-        total,
-        pages: Math.ceil(total / limit),
-        hasPrevious: page > 1,
-        hasNext: page < Math.ceil(total / limit),
-      },
-    };
-  }
-
-  async markAsRead(notificationId: string, userId: string): Promise<Notification> {
-    const notification = await this.notificationRepository.findOne({
-      where: { id: notificationId, userId },
-    });
-
-    if (!notification) {
-      throw new BadRequestException('Notification not found');
-    }
-
-    notification.status = NotificationStatus.READ;
-    notification.readAt = new Date();
-
-    return this.notificationRepository.save(notification);
-  }
-
-  async markAllAsRead(userId: string): Promise<void> {
-    await this.notificationRepository.update(
-      { userId, status: In([NotificationStatus.SENT, NotificationStatus.DELIVERED]) },
-      { status: NotificationStatus.READ, readAt: new Date() },
-    );
   }
 
   // Updates go through UserPreferenceService.update (DTO-validated, deep-merged).

@@ -36,6 +36,7 @@ import { DemoPaymentsController } from './controllers/demo-payments.controller';
 import { HealthController } from './controllers/health.controller';
 import { PlansController } from './controllers/mobile-plans.controller';
 import { MobileRechargeController } from './controllers/mobile-recharge.controller';
+import { NotificationsController } from './controllers/notifications.controller';
 import { InvitesController, RewardsController } from './controllers/rewards.controller';
 import { SearchController } from './controllers/search.controller';
 import { ServiceOrderController } from './controllers/service-order.controller';
@@ -88,6 +89,7 @@ import { WebhookController } from './controllers/webhook.controller';
     ServiceOrderController,
     RewardsController,
     InvitesController,
+    NotificationsController,
     PlansController,
     ...CMS_CONTROLLERS,
   ],

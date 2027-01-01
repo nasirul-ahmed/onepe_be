@@ -16,7 +16,9 @@ import {
   ServiceOrderProcessor,
 } from '@modules/service-order/service-order.processor';
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ErrorCodes } from '@shared/constants/error-codes';
+import { SERVICE_ORDER_SETTLED_EVENT } from '@shared/constants/events';
 import { formatPaise } from '@shared/helpers/money';
 import { DataSource, EntityManager } from 'typeorm';
 import { decodeCursor, encodeCursor, Params, toNumber } from './back-office-sql';
@@ -125,6 +127,7 @@ export class MoneyActionsService {
     private readonly alerts: OwnerAlertsService,
     private readonly processor: ServiceOrderProcessor,
     private readonly rewardAccount: RewardAccountService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async request(actor: CmsActor, input: MoneyActionRequest): Promise<MoneyActionView> {
@@ -186,7 +189,7 @@ export class MoneyActionsService {
 
   async approve(actor: CmsActor, id: string, note?: string): Promise<MoneyActionView> {
     try {
-      return await this.audit.audited(actor, 'money_action.approve', 'money_action', async (m) => {
+      const done = await this.audit.audited(actor, 'money_action.approve', 'money_action', async (m) => {
         const claimed = await m.query(
           `UPDATE cms_money_actions
               SET status = 'executed', "checkerId" = $2, "checkerEmail" = $3, "decisionNote" = $4, "decidedAt" = now()
@@ -209,6 +212,11 @@ export class MoneyActionsService {
         const view = (await this.byId(id, m))!;
         return { result: view, entityId: id, before: { status: 'pending_approval' }, after: auditShape(view) };
       });
+      // Only now that everything has committed: the customer is told the result.
+      if (!isRewardAccountKind(done.kind)) {
+        this.eventEmitter.emit(SERVICE_ORDER_SETTLED_EVENT, { orderId: done.targetId });
+      }
+      return done;
     } catch (error) {
       if (!(error instanceof ManualSettleRefused || error instanceof RewardAccountRefused)) throw error;
       return this.recordFailure(actor, id, error.message, note);

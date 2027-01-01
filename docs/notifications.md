@@ -14,14 +14,13 @@ A production-grade notification system that handles multi-channel delivery (Emai
 │ ├── sendNotification() — single immediate send                  │
 │ ├── sendNotificationDirect() — used by queue processor          │
 │ ├── sendToMultipleUsers() — intelligent single/bulk routing     │
-│ ├── getUserNotifications() — fetch with pagination              │
-│ └── markAsRead() / markAllAsRead() — read tracking              │
+│ InboxService — the notifications page: add, list, mark read      │
+│ InboxListener — adds payment results after they commit          │
 │                                                                 │ 
 │ Channels (Delivery)                                             │
 │ ├── PushService — Firebase FCM to mobile devices                │
 │ ├── EmailService — SMTP email delivery                          │
 │ ├── SmsService — SMS provider integration                       │
-│ └── InAppService — Database + Socket.io broadcast (TODO)        │
 │                                                                 │
 │ Queue System (Async Processing)                                 │
 │ ├── NotificationQueueService — enqueue jobs                     │
@@ -55,7 +54,6 @@ Loop through userIds:
    - PushService: fetch device tokens → Firebase.send() → status: SENT/FAILED
    - EmailService: build template → SMTP → status: SENT/FAILED
    - SmsService: provider API → status: SENT/FAILED
-   - InAppService: emit Socket.io → status: SENT
 6. Update notification status in DB
 7. Emit event: 'notification.sent' or 'notification.failed'
 
@@ -97,19 +95,13 @@ Return result to queue (BullMQ stores completion state)
    Smart routing (direct if ≤50, queue if >50)
    Returns: { queued: boolean; jobId?: string }
    When to use: Broadcasting, bulk operations
-3. ```getUserNotifications(userId, page, limit, channel?, category?)```
-   Paginated fetch from DB
-   Optional filters by channel or category
-   Returns: PaginatedResponseDto<Notification>
-   When to use: Notification list API endpoint
-4. ```markAsRead(notificationId, userId)```
-   Updates status to READ + sets readAt timestamp
-   Single notification marking
-   When to use: User clicks on notification
-5. ```markAllAsRead(userId)```
-   Bulk mark operation (SQL UPDATE)
-   Marks all SENT/DELIVERED as READ
-   When to use: "Mark all as read" button
+## Notifications page (in-app)
+
+The app lists only rows of the `in_app` channel. `InboxListener` adds one after a top-up, recharge or bill has settled and
+committed (`TOPUP_SETTLED_EVENT`, `SERVICE_ORDER_SETTLED_EVENT`). It never changes the payment. These rows ignore the
+user's channel settings, because they are a record inside the app and not a message sent to the user.
+
+Routes: `GET /notifications`, `GET /notifications/unread-count`, `POST /notifications/read`.
 
 ### Database Schema
 ```

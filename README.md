@@ -59,7 +59,7 @@ Frontend: see [`../onepe_fe_v2/example.env`](../onepe_fe_v2/example.env) (copy t
 | Back office: dashboard and daily report (BO2) | Working | Live figures, 30-day trends, warnings; each IST day frozen in `daily_money_snapshots` by an hourly job. [docs/bo2-dashboard-daily-report.md](../docs/bo2-dashboard-daily-report.md) |
 | Gateway and recharge provider settings (Phase C) | Working | Edited in the CMS; secrets stay in env. [docs/phase-c-payment-config.md](../docs/phase-c-payment-config.md) |
 | Admin CMS (Phase B) | Working | Email + password + mandatory TOTP, roles, insert-only audit log, `onepe_admin` app. [docs/phase-b-cms.md](../docs/phase-b-cms.md) |
-| Notifications (push, in-app, email, SMS channels) | Partly in use | Push is queued for login alerts, new-device logins, wallet credited, payment failed or refunded. Nothing notifies about recharge results |
+| Notifications (push, in-app, email, SMS channels) | Partly in use | The notifications page lists top-up, recharge and bill results. Push is queued for login alerts, new-device logins, wallet credited, payment failed or refunded, not for recharges or bills |
 | Invites and scratch cards | Working | ₹5 for the inviter after a friend's first payment; a card for the first recharge and first top-up; expiry, yearly limit and one reward per phone. [docs/m16-rewards-account.md](../docs/m16-rewards-account.md) |
 | Company rewards account | Working | Pays every reward. **Starts at ₹0: no rewards are given until an admin adds money and a second one approves.** [docs/m16-rewards-account.md](../docs/m16-rewards-account.md) |
 | Bill payments (DTH, FASTag, electricity, water, gas, credit card, insurance, education) | Working on the demo provider | Billers, 15-minute bill quotes and payment from the wallet. No real provider yet. [docs/m15-services-rewards.md](../docs/m15-services-rewards.md) |
@@ -150,6 +150,14 @@ A global guard (`AuthContextGuard`) reads the access token, checks its session i
 | `POST /bills/pay` | Pay a quote (`quoteId`, `amount` in rupees, `clientRequestId`) |
 | `GET /service-orders`, `GET /service-orders/:orderId` | Order history and detail |
 | `GET /plans`, `GET /plans/categories` | Mobile plans and plan categories |
+
+**Notifications** (auth)
+
+| Route | Purpose |
+|---|---|
+| `GET /notifications` | Payment results, newest first (`page`, `limit`) |
+| `GET /notifications/unread-count` | How many are unread |
+| `POST /notifications/read` | Mark `upToId` and all older ones as read; returns the unread count |
 
 **Rewards and invites** (auth)
 
@@ -279,7 +287,7 @@ Money rules that matter when touching this code:
 ## Known gaps
 
 - **No real recharge provider.** The next step for going live, together with the vendors for plans, operator lookup and SMS.
-- **Recharge results are not notified.** Push notifications are queued from auth and payments only, straight after the database commit, so a crash in between loses the message.
+- **Recharge and bill results are not pushed.** They only appear on the notifications page. Notifications are made straight after the database commit, so a crash in between loses the message; History still shows the payment.
 - **No refund API.** A gateway refund after a wallet credit is flagged, not reversed.
 - **`GET /health` doesn't check Postgres or Redis.**
 - **Behind a proxy, `req.ip` is the proxy's address** (no `trustProxy` setting yet), so limits per IP would count everyone together.

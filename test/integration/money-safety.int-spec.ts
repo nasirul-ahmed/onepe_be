@@ -2,6 +2,7 @@ import { MobilePlan } from '@modules/database/entities/mobile-plan.entity';
 import { PlanPriceAlert } from '@modules/database/entities/plan-price-alert.entity';
 import { ServiceOrder, ServiceOrderStatus } from '@modules/database/entities/service-order.entity';
 import { WalletTopups } from '@modules/database/entities/wallet-topups.entity';
+import { InboxService } from '@modules/notification/inbox.service';
 import { GatewayOrderError } from '@modules/payments/interfaces/payment-provider.interface';
 import { CashfreeProvider } from '@modules/payments/providers/cashfree.provider';
 import { RazorpayProvider } from '@modules/payments/providers/razorpay.provider';
@@ -458,6 +459,23 @@ describe('Money safety', () => {
         return { ...user, ...order } as typeof user & { topupId: string; gatewayOrderId: string };
       }
       const status = async (userId: string) => (await rows(userId))[0].status;
+      /** On the notifications page. They are written just after the payment settles. */
+      async function waitForTitles(userId: string, expected: string[]) {
+        const titles = async () => (await app.get(InboxService).list(userId, 1, 10)).items.map((item) => item.title);
+        for (let i = 0; i < 100 && (await titles()).length < expected.length; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        expect(await titles()).toEqual(expected);
+      }
+
+      it('says nothing about a checkout the user left without paying', async () => {
+        const { userId } = await openTopup();
+        gatewaySays('EXPIRED', []);
+        await reconcile();
+        expect(await status(userId)).toBe(PaymentStatus.FAILED);
+        await new Promise((resolve) => setTimeout(resolve, 300)); // time for a wrong one to arrive
+        await waitForTitles(userId, []);
+      });
 
       it('credits a payment the gateway confirms, exactly once, even with several instances asking', async () => {
         const { userId } = await openTopup();
@@ -480,6 +498,7 @@ describe('Money safety', () => {
         const [row] = await rows(userId);
         expect(row.status).toBe(PaymentStatus.FAILED);
         expect(row.reviewReason).toMatch(/refunded at the gateway/);
+        await waitForTitles(userId, ['Adding money failed']);
         expect((await readWallet(app, userId)).balance).toBe(0);
       });
 
